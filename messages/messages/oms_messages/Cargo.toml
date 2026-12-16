@@ -1,0 +1,24 @@
+[package]
+name = "oms-messages"
+version = "0.1.0"
+edition = "2021"
+
+[lints.clippy]
+uninlined_format_args = "allow"
+
+[dependencies]
+orderbook-messages = { workspace = true }
+shared-messages = { workspace = true }
+messages-common = { workspace = true }
+serde = { workspace = true, features = ["derive"] }
+rust_decimal = { workspace = true, features = [
+  "serde-bincode",
+  "serde-arbitrary-precision",
+  "serde-with-str",
+] }
+utoipa = { workspace = true }
+serde_json = { workspace = true, features = ["raw_value"] }
+
+[dev-dependencies]
+serde_json = { workspace = true, features = ["arbitrary_precision"] }
+ruint = { workspace = true }

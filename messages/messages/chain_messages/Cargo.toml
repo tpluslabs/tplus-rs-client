@@ -1,0 +1,18 @@
+[package]
+name = "chain-messages"
+version = "0.1.0"
+edition = "2021"
+
+[lints.clippy]
+uninlined_format_args = "allow"
+
+[dependencies]
+alloy-primitives = { workspace = true }
+messages-common = { workspace = true }
+orderbook-messages = { workspace = true }
+anyhow = { workspace = true }
+serde = { workspace = true, features = ["derive"] }
+utoipa = { workspace = true }
+
+[dev-dependencies]
+serde_json = { workspace = true }

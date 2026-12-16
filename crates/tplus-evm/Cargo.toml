@@ -1,0 +1,19 @@
+[package]
+name = "tplus-evm"
+version = "0.3.0"
+edition = "2024"
+
+[lints]
+workspace = true
+
+[dependencies]
+alloy = { workspace = true }
+anyhow = { workspace = true }
+tracing = { workspace = true }
+
+chain-messages = { workspace = true }
+orderbook-messages = { workspace = true }
+shared-messages = { workspace = true }
+
+[dev-dependencies]
+serde_json = { workspace = true }

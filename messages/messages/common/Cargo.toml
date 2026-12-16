@@ -1,0 +1,17 @@
+[package]
+name = "messages-common"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+messages-common-macros = { path = "../common_macros" }
+serde = { workspace = true, features = ["derive"] }
+ruint = { workspace = true }
+
+[dev-dependencies]
+bincode = { workspace = true }
+serde_json = { workspace = true, features = ["arbitrary_precision"] }
+# the coverage scan in `u256::tests` parses the message tree's sources
+quote = { version = "1" }
+syn = { version = "2", features = ["full", "visit", "extra-traits"] }
+walkdir = { version = "2" }

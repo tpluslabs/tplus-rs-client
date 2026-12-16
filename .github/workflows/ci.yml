@@ -1,0 +1,46 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: fmt, clippy, test (incl. anvil e2e)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # Reads channel + components (clippy, rustfmt) from rust-toolchain.toml.
+      - name: Install Rust toolchain
+        uses: actions-rust-lang/setup-rust-toolchain@v1
+
+      # Provides `anvil` (and forge/cast) for the EVM end-to-end tests.
+      - name: Install Foundry
+        uses: foundry-rs/foundry-toolchain@v1
+
+      - name: Format check
+        run: cargo fmt --all -- --check
+
+      - name: Clippy
+        run: cargo clippy --locked --workspace --all-targets --features test-helpers -- -D warnings
+
+      - name: Test (unit + integration)
+        run: cargo test --locked --workspace --features test-helpers
+
+      # Includes the full deploy + atomic-settlement flow against the real
+      # DepositVault. The `settler` example is compile-checked by clippy above
+      # (it needs a live OMS + deployed vault, so it is not executed here).
+      - name: Test (EVM end-to-end on anvil)
+        run: cargo test --locked --workspace --features test-helpers -- --ignored

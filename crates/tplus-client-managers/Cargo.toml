@@ -1,0 +1,30 @@
+[package]
+name = "tplus-client-managers"
+version = "0.3.0"
+edition = "2024"
+
+[lints]
+workspace = true
+
+[features]
+test-helpers = []
+
+[dependencies]
+tplus-evm = { workspace = true }
+alloy = { workspace = true }
+anyhow = { workspace = true }
+chain-messages = { workspace = true }
+orderbook-messages = { workspace = true }
+shared-messages = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+# `alloy::node_bindings::Anvil` for the EVM end-to-end tests/example (the base
+# `full` feature set does not include node-bindings).
+alloy = { version = "=1.0.36", features = ["node-bindings"] }
+tplus-client = { workspace = true }
+orderbook-messages = { workspace = true }
+ed25519-dalek = { workspace = true }
+tokio = { workspace = true }
+url = { workspace = true }
+hex = { workspace = true }

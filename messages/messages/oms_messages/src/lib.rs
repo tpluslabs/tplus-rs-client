@@ -1,0 +1,55 @@
+//! OMS REST/WebSocket API wire types (JSON serde shapes).
+
+pub mod account_stats;
+pub mod amend_order;
+pub mod at_risk;
+pub mod auth;
+pub mod batch;
+pub mod bulk_cancel;
+pub mod cancel_all_after;
+pub mod cancel_order;
+pub mod control;
+pub mod create_market;
+pub mod create_order;
+pub mod create_sync_book;
+pub mod funding;
+pub mod intent;
+pub mod inventory;
+pub mod json_book_order;
+pub mod market;
+pub mod market_readiness;
+pub mod order_event;
+pub mod orderbook_request;
+pub mod orders;
+pub mod position;
+pub mod protocol_values;
+pub mod rebalancing;
+pub mod registry;
+pub mod rejection_details;
+pub mod replace_order;
+pub mod settlement;
+pub mod stream;
+#[cfg(test)]
+mod test_support;
+
+pub use amend_order::*;
+pub use auth::*;
+pub use batch::*;
+pub use bulk_cancel::*;
+pub use cancel_all_after::*;
+pub use cancel_order::*;
+pub use control::*;
+pub use create_market::*;
+pub use create_order::*;
+pub use create_sync_book::*;
+pub use intent::*;
+pub use json_book_order::JsonBookOrder;
+pub use market_readiness::*;
+pub use orderbook_request::*;
+pub use protocol_values::*;
+pub use rebalancing::*;
+pub use registry::*;
+pub use rejection_details::*;
+pub use replace_order::*;
+pub use settlement::*;
+pub use stream::*;
