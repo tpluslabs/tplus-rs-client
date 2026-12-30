@@ -117,8 +117,14 @@ async fn one_origin_authenticates_both_service_sessions_for_each_shards_user() {
     for request in origin.server.received_requests().await.unwrap() {
         if request.url.path().ends_with("/auth") {
             let auth: AuthRequest = request.body_json().unwrap();
+            let service = if request.url.path().starts_with("/market-data/") {
+                "mds"
+            } else {
+                "oms"
+            };
+            let expected = format!("{service}.login.v1:{}", auth.nonce);
             auth.user_id
-                .verify(auth.nonce.as_bytes(), &auth.signature)
+                .verify(expected.as_bytes(), &auth.signature)
                 .unwrap();
         }
     }
@@ -343,7 +349,7 @@ async fn a_single_service_client_presents_only_its_own_token() {
 
 #[tokio::test]
 async fn expired_and_evicted_tokens_refresh_the_session_once() {
-    for code in ["TOKEN_EXPIRED", "TOKEN_EVICTED"] {
+    for code in ["TOKEN_EXPIRED", "TOKEN_EVICTED", "TOKEN_REVOKED"] {
         let origin = MockOms::start_unauthenticated().await;
         let user = &origin.user;
         let order = support::sample_order(user, "gateway-order", AssetIdentifier::Index(1));
@@ -891,4 +897,128 @@ async fn mds_order_history_goes_to_the_gateways_market_data_prefix_with_its_filt
             .is_empty()
     );
     assert_eq!(origin.count_requests().await, 5);
+}
+
+#[tokio::test]
+async fn trade_totals_use_the_mds_session_and_preserve_exact_amounts() {
+    use orderbook_messages::order_side::OrderSide;
+    use tplus_client::TradeTotalsQuery;
+    let origin = MockOms::start_unauthenticated().await;
+    let user_id = origin.user_id();
+    let mut api = gateway(&origin);
+    api.oms.set_auth_token(token("oms"));
+    api.mds.set_auth_token(token("mds"));
+    let request = match_route("GET", format!("/trade-totals/user/{user_id}"))
+        .and(header("Authorization", "Bearer mds"))
+        .and(header("User-Id", user_id))
+        .and(query_param("asset_id", "10"))
+        .and(query_param("sub_account", "1"))
+        .and(query_param("side", "BUY"))
+        .and(query_param("start_timestamp_ns", "0"))
+        .and(query_param("end_timestamp_ns", "3600000000000"))
+        .and(query_param("cursor", "first_key-1"))
+        .and(query_param("limit", "1"));
+    let amount = "0.000000000000000000000000000000000001";
+    origin
+        .answer_once(
+            request,
+            200,
+            serde_json::json!({
+                "totals": [{
+                    "asset_id": "10", "sub_account": 1, "side": "Buy",
+                    "is_liquidation":false, "is_auto_deleverage":false, "bucket_start_ns":0,
+                    "quantity":"0.000000000000000001", "amount":amount,
+                    "fees_paid":"0.001", "rebates_received":"0"
+                }],
+                "has_next_page":true, "next_cursor":"second_key-2"
+            }),
+        )
+        .await;
+    let query = TradeTotalsQuery {
+        asset_id: Some(AssetIdentifier::Index(10)),
+        sub_account: Some(1),
+        side: Some(OrderSide::Buy),
+        hours_ns: Some(0..3_600_000_000_000),
+        cursor: Some("first_key-1".into()),
+        limit: Some(1),
+    };
+    let page = api
+        .mds
+        .get_user_trade_totals(query, &origin.user)
+        .await
+        .unwrap();
+    assert!(page.has_next_page);
+    assert_eq!(page.next_cursor.as_deref(), Some("second_key-2"));
+    assert_eq!(page.totals[0].amount, amount);
+    assert_eq!(page.totals[0].bucket_start_ns, Some(0));
+}
+
+#[tokio::test]
+async fn payment_totals_use_mds_auth_and_preserve_missing_gross() {
+    let origin = MockOms::start_unauthenticated().await;
+    let user_id = origin.user_id();
+    let mut api = gateway(&origin);
+    api.oms.set_auth_token(token("oms"));
+    api.mds.set_auth_token(token("mds"));
+    let request = match_route("GET", format!("/payment-totals/user/{user_id}"))
+        .and(header("Authorization", "Bearer mds"))
+        .and(header("User-Id", user_id))
+        .and(query_param("asset_id", "7"))
+        .and(query_param("sub_account", "0"))
+        .and(query_param("start_timestamp_ns", "0"))
+        .and(query_param("end_timestamp_ns", "3600000000000"))
+        .and(query_param("cursor", "first_key-1"))
+        .and(query_param("limit", "1"));
+    let amount = "-10000000000000000000000000000.000000000000000001";
+    origin.answer_once(request,200,serde_json::json!({
+        "totals":[{"asset_id":"7","sub_account":0,"bucket_start_ns":0,"receipt_count":2,"gross_receipt_count":1,
+            "funding_amount":amount,"borrow_interest_amount":"0","quote_borrow_interest_amount":"0","gross":null}],
+        "has_next_page":true,"next_cursor":"second_key-2"
+    })).await;
+    let page = api
+        .mds
+        .get_user_payment_totals(
+            tplus_client::PaymentTotalsQuery {
+                asset_id: Some(7),
+                sub_account: Some(0),
+                start_timestamp_ns: Some(0),
+                end_timestamp_ns: Some(3_600_000_000_000),
+                cursor: Some("first_key-1".into()),
+                limit: Some(1),
+            },
+            &origin.user,
+        )
+        .await
+        .unwrap();
+    assert_eq!(page.next_cursor.as_deref(), Some("second_key-2"));
+    assert_eq!(page.totals[0].funding_amount, amount);
+    assert_eq!(page.totals[0].gross, None);
+}
+
+#[tokio::test]
+async fn cumulative_payment_totals_omit_unset_query_fields() {
+    let origin = MockOms::start().await;
+    let path = format!("/payment-totals/user/{}", origin.user_id());
+    for (asset_id, expected) in [(None, ""), (Some(7), "asset_id=7")] {
+        let request = match_route("GET", &path).and(move |request: &wiremock::Request| {
+            request.url.query().unwrap_or_default() == expected
+        });
+        origin
+            .answer_once(
+                request,
+                200,
+                serde_json::json!({"totals": [], "has_next_page": false, "next_cursor": null}),
+            )
+            .await;
+        let query = tplus_client::PaymentTotalsQuery {
+            asset_id,
+            ..Default::default()
+        };
+        let page = origin
+            .client
+            .get_user_payment_totals(query, &origin.user)
+            .await
+            .unwrap();
+        assert!(page.totals.is_empty());
+    }
 }

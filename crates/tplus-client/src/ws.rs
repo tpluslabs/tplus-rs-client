@@ -7,6 +7,7 @@ use crate::PositionResponse;
 use crate::UserInventoryResponse;
 use crate::http::{
     HttpPolicy, OwnedToken, RENEWAL_TIMEOUT, ServerBusyRetry, TokenCell, busy_retry_delay, now_ns,
+    parse_json_response,
 };
 use crate::queries::{CancelAllOrdersOptions, OrdersQuery};
 use crate::requests::{
@@ -79,6 +80,7 @@ use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, Server
 use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
 use rustls::{ClientConfig, DigitallySignedStruct, Error, RootCertStore, SignatureScheme};
 use serde::Serialize;
+use serde::de::DeserializeOwned;
 use shared_messages::representation_rate::{
     RepresentationPreviewRequest, RepresentationPreviewResponse, RepresentationRatesResponse,
 };
@@ -621,6 +623,8 @@ pub struct TplusWsClient {
     remapped_base: Option<Url>,
     /// Name this client's own token is scoped to in `<service>-Authorization`.
     auth_service: Option<String>,
+    /// Service tag used in `<service>.login.v1:<nonce>` for `POST /auth`.
+    login_service: &'static str,
     /// Every service's token this client presents, its own included.
     service_tokens: ServiceTokens,
 }
@@ -635,8 +639,21 @@ impl TplusWsClient {
             policy: HttpPolicy::default(),
             remapped_base: None,
             auth_service: None,
+            login_service: "oms",
             service_tokens: ServiceTokens::default(),
         }
+    }
+
+    /// Configure this client to sign `mds.login.v1:<nonce>` when authenticating directly to MDS.
+    pub fn with_mds_login(mut self) -> Self {
+        self.login_service = "mds";
+        self
+    }
+
+    /// Configure this client to sign `oms.login.v1:<nonce>` when authenticating directly to OMS.
+    pub fn with_oms_login(mut self) -> Self {
+        self.login_service = "oms";
+        self
     }
 
     /// Send the routes the api-gateway remaps under `/market-data` to `base`.
@@ -767,7 +784,9 @@ impl TplusWsClient {
     ) -> anyhow::Result<AuthToken> {
         let nonce: Nonce = self.login_nonce(user, timeout, busy_retry).await?;
         ensure_opaque_nonce(&nonce.value)?;
-        let (signature, additional_signers) = sign_payload(user, nonce.value.as_bytes())?;
+        let service = self.auth_service.as_deref().unwrap_or(self.login_service);
+        let login_message = format!("{service}.login.v1:{}", nonce.value);
+        let (signature, additional_signers) = sign_payload(user, login_message.as_bytes())?;
         let auth_request = AuthRequest {
             user_id: user.account(),
             nonce: nonce.value,
@@ -779,7 +798,7 @@ impl TplusWsClient {
     }
 
     /// `GET /nonce/{user_id}` for a login, sent without the session token.
-    async fn login_nonce<T: serde::de::DeserializeOwned>(
+    async fn login_nonce<T: DeserializeOwned>(
         &self,
         user: &dyn AccountSigner,
         timeout: Option<Duration>,
@@ -1009,7 +1028,7 @@ impl TplusWsClient {
             .no_proxy()
             .build()
             .expect("reqwest client");
-        Self::new(base, http, Connector::Plain)
+        Self::new(base, http, Connector::Plain).with_mds_login()
     }
 
     /// Opens an unauthenticated stream at `path`, relative to the base URL.
@@ -1813,7 +1832,7 @@ impl TplusWsClient {
     }
 
     /// [`Self::authed_post_value`], parsing the 2xx body (`{}` when empty) as `R`.
-    async fn authed_post<T: Serialize + Sync, R: serde::de::DeserializeOwned>(
+    async fn authed_post<T: Serialize + Sync, R: DeserializeOwned>(
         &self,
         path: &str,
         body: &T,
@@ -1825,7 +1844,7 @@ impl TplusWsClient {
     }
 
     /// Authenticated DELETE with the query `query`, parsing the 2xx body as `R`.
-    async fn authed_delete<Q: Serialize + Sync, R: serde::de::DeserializeOwned>(
+    async fn authed_delete<Q: Serialize + Sync, R: DeserializeOwned>(
         &self,
         path: &str,
         query: &Q,
@@ -1887,18 +1906,12 @@ impl TplusWsClient {
     /// `min_order_value` (the minimum resting order value in quote units). Public read.
     pub async fn get_market(&self, asset_id: AssetIdentifier) -> anyhow::Result<MarketResponse> {
         let url = self.base.join(&format!("market/{}", asset_id))?;
-        let response = self.send(self.client.get(url.clone())).await?;
-        let status = response.status();
-        let text = response.text().await?;
-        if !status.is_success() {
-            return Err(RestError::from_response(status, &text).into());
-        }
-        Ok(serde_json::from_str::<MarketResponse>(&text)?)
+        self.send_json(self.client.get(url)).await
     }
 
     /// Unauthenticated `GET url` reading a JSON `T`: `404` becomes `None`, any
     /// other non-2xx errors with the status and response body.
-    async fn get_json_404_none<T: serde::de::DeserializeOwned>(
+    async fn get_json_404_none<T: DeserializeOwned>(
         &self,
         path: &str,
     ) -> anyhow::Result<Option<T>> {
@@ -1923,19 +1936,13 @@ impl TplusWsClient {
             .await
     }
 
-    /// Sends an unauthenticated request and parses a 2xx JSON body. Any other status becomes
+    /// Sends `request` and parses a 2xx JSON body as `T`. Any other status becomes
     /// [`RestError`], which keeps the status and the OMS error code.
-    async fn send_public_json<T: serde::de::DeserializeOwned>(
+    pub(crate) async fn send_json<T: DeserializeOwned>(
         &self,
         request: RequestBuilder,
     ) -> anyhow::Result<T> {
-        let response = self.send(request).await?;
-        let status = response.status();
-        let text = response.text().await?;
-        if !status.is_success() {
-            return Err(RestError::from_response(status, &text).into());
-        }
-        Ok(serde_json::from_str(&text)?)
+        parse_json_response(self.send(request).await?).await
     }
 
     /// Fetch `GET /registry/assets`: each asset index's tokens, keyed by index, then token.
@@ -1943,15 +1950,15 @@ impl TplusWsClient {
         &self,
     ) -> anyhow::Result<BTreeMap<String, BTreeMap<String, AssetConfigJSON>>> {
         let url = self.base.join("registry/assets")?;
-        self.send_public_json(self.client.get(url)).await
+        self.send_json(self.client.get(url)).await
     }
 
     /// Fetch `GET /registry/rebalancing-backing`: each token's rebalancing anchor, admitted
-    /// backing and vault balances. Public read. A non-2xx
+    /// backing and vault balances as the clearing engine gossips them. Public read. A non-2xx
     /// status is a [`RestError`]: `503` until this OMS holds the clearing engine's backing.
     pub async fn get_rebalancing_backing(&self) -> anyhow::Result<Vec<RebalancingBackingEntry>> {
         let url = self.base.join("registry/rebalancing-backing")?;
-        self.send_public_json(self.client.get(url)).await
+        self.send_json(self.client.get(url)).await
     }
 
     /// Fetch `GET /protocol/values`: a snapshot of the protocol's per-asset totals, per-token
@@ -1960,7 +1967,7 @@ impl TplusWsClient {
     /// `503` while this OMS holds no unexpired observation.
     pub async fn get_protocol_values(&self) -> anyhow::Result<ProtocolValuesFrame> {
         let url = self.base.join("protocol/values")?;
-        self.send_public_json(self.client.get(url)).await
+        self.send_json(self.client.get(url)).await
     }
 
     /// Fetch `POST /registry/rebalancing-fee-quote`: a non-binding quote of the rebalancing fee
@@ -1972,8 +1979,7 @@ impl TplusWsClient {
         request: &RebalancingFeeQuoteRequest,
     ) -> anyhow::Result<RebalancingFeeQuoteResponse> {
         let url = self.base.join("registry/rebalancing-fee-quote")?;
-        self.send_public_json(self.client.post(url).json(request))
-            .await
+        self.send_json(self.client.post(url).json(request)).await
     }
 
     /// Fetch `POST /settlement/representation-preview`, a non-binding token-out quote.
@@ -2018,8 +2024,8 @@ impl TplusWsClient {
     }
 
     /// Fetch `GET /funding-rate/history` — a page of historical applied
-    /// funding rates matching `query`, newest first. Public read. Returns
-    /// [`FundingRateHistoryPage`].
+    /// funding rates matching `query`, newest first. Use the gateway or
+    /// the MDS base URL for this public read. Returns [`FundingRateHistoryPage`].
     pub async fn get_funding_rate_history(
         &self,
         query: FundingRateHistoryQuery,
@@ -2045,15 +2051,7 @@ impl TplusWsClient {
             url.query_pairs_mut().extend_pairs(pairs);
         }
 
-        let response = self.send(self.client.get(url.clone())).await?;
-        let status = response.status();
-        let text = response.text().await?;
-        if !status.is_success() {
-            return Err(RestError::from_response(status, &text).into());
-        }
-
-        serde_json::from_str(&text)
-            .map_err(|err| anyhow!("Failed to parse funding rate history: {err}. Raw: {text}"))
+        self.send_json(self.client.get(url)).await
     }
 
     /// Get the authenticated user's inventory, or `None` if it does not exist.
@@ -2363,11 +2361,15 @@ impl TplusWsClient {
 
     /// Initialize a withdrawal. `request` is a pre-built, signed
     /// [`orderbook_messages::user_requests::WithdrawalRequest`].
+    ///
+    /// Returns the withdrawal's nonce, as the clearing engine resolved it when the request
+    /// omitted it; `None` when the OMS reply does not carry it. Errors when the reply neither
+    /// confirms nor refuses the withdrawal, which then may or may not exist.
     pub async fn init_withdrawal<T: Serialize + Sync>(
         &self,
         request: &T,
         user: &dyn AccountSigner,
-    ) -> anyhow::Result<()> {
+    ) -> anyhow::Result<Option<u64>> {
         let response = self
             .authed_post_value("withdrawal/init", request, user)
             .await?;
@@ -2380,7 +2382,19 @@ impl TplusWsClient {
                     .unwrap_or_default()
             );
         }
-        Ok(())
+        let nonce = match response.get("nonce") {
+            None | Some(serde_json::Value::Null) => Some(None),
+            Some(nonce) => nonce.as_u64().map(Some),
+        };
+        match nonce {
+            Some(nonce) if response.get("success") == Some(&serde_json::Value::Bool(true)) => {
+                Ok(nonce)
+            }
+            _ => anyhow::bail!(
+                "Withdrawal outcome unknown: unreadable /withdrawal/init response: {response}; \
+                 check withdrawal status before retrying"
+            ),
+        }
     }
 
     /// Cancel a queued transfer remainder. `request` is a pre-built, signed
@@ -2545,15 +2559,8 @@ impl TplusWsClient {
         if url.query() == Some("") {
             url.set_query(None);
         }
-        let response = self
-            .send(self.with_auth(self.client.get(url.clone()), user).await?)
-            .await?;
-        let status = response.status();
-        let text = response.text().await?;
-        if !status.is_success() {
-            return Err(RestError::from_response(status, &text).into());
-        }
-        Ok(serde_json::from_str(&text)?)
+        self.send_json(self.with_auth(self.client.get(url.clone()), user).await?)
+            .await
     }
 
     /// Every open position of `user_id` (optionally one sub-account's), read
@@ -2705,8 +2712,8 @@ impl TplusWsClient {
     /// registration. `max_multisig_permission_level` caps the signer: the clearing engine rejects any
     /// action above it that carries the signer's signature, so a signer capped below high can
     /// trade but never withdraw. `None` leaves the field out of the signed request and the
-    /// signer uncapped. The request itself needs the level it asks for (high when `None`), so
-    /// a capped (delegated) `user` can only add signers capped at or below its own level.
+    /// signer uncapped. The request itself needs the level it asks for (high when `None` or
+    /// `ReadOnly`), so a capped (delegated) `user` can only add signers capped from low to its own level.
     ///
     /// The session must already be authenticated as `user`: authentication consumes a nonce,
     /// so it has to complete before the nonce signed into this request is fetched.
@@ -2832,8 +2839,7 @@ impl TplusWsClient {
     /// as hex user ids. Public read.
     pub async fn get_accounts_for_signer(&self, signer: &SignerKey) -> anyhow::Result<Vec<String>> {
         let url = self.base.join("multisig/signers")?;
-        self.send_public_json(self.client.post(url).json(signer))
-            .await
+        self.send_json(self.client.post(url).json(signer)).await
     }
 
     /// Rename one of `user_id`'s sub-accounts
@@ -2871,7 +2877,7 @@ impl TplusWsClient {
     /// One reading of the OMS clock (`GET /time`). Public read.
     pub async fn get_server_time(&self) -> anyhow::Result<ServerTimeResponse> {
         let url = self.base.join("time")?;
-        self.send_public_json(self.client.get(url)).await
+        self.send_json(self.client.get(url)).await
     }
 
     /// Whether the OMS and a serving orderbook are ready for `asset_id`
@@ -2881,26 +2887,26 @@ impl TplusWsClient {
         asset_id: AssetIdentifier,
     ) -> anyhow::Result<MarketReadinessResponse> {
         let url = self.base.join(&format!("market/{asset_id}/ready"))?;
-        self.send_public_json(self.client.get(url)).await
+        self.send_json(self.client.get(url)).await
     }
 
     /// The risk parameters of every asset (`GET /registry/risk-parameters`). Public read.
     pub async fn get_risk_parameters(&self) -> anyhow::Result<RiskParamsMap> {
         let url = self.base.join("registry/risk-parameters")?;
-        self.send_public_json(self.client.get(url)).await
+        self.send_json(self.client.get(url)).await
     }
 
     /// The netting parameters of every asset (`GET /registry/netting-parameters`).
     /// Public read.
     pub async fn get_netting_parameters(&self) -> anyhow::Result<Vec<AssetNettingRow>> {
         let url = self.base.join("registry/netting-parameters")?;
-        self.send_public_json(self.client.get(url)).await
+        self.send_json(self.client.get(url)).await
     }
 
     /// The venue fade parameters (`GET /registry/venue-fade-parameters`). Public read.
     pub async fn get_venue_fade_parameters(&self) -> anyhow::Result<Vec<VenueFadeRow>> {
         let url = self.base.join("registry/venue-fade-parameters")?;
-        self.send_public_json(self.client.get(url)).await
+        self.send_json(self.client.get(url)).await
     }
 
     /// Cached decimals of `assets` (`POST /registry/decimals`); an address without
@@ -2910,14 +2916,14 @@ impl TplusWsClient {
         assets: Vec<AssetAddress>,
     ) -> anyhow::Result<AssetDecimals> {
         let url = self.base.join("registry/decimals")?;
-        self.send_public_json(self.client.post(url).json(&AssetDecimalsRequest { assets }))
+        self.send_json(self.client.post(url).json(&AssetDecimalsRequest { assets }))
             .await
     }
 
     /// The deposit vault of every chain (`GET /registry/vaults`). Public read.
     pub async fn get_vaults(&self) -> anyhow::Result<Vec<VaultEntry>> {
         let url = self.base.join("registry/vaults")?;
-        self.send_public_json(self.client.get(url)).await
+        self.send_json(self.client.get(url)).await
     }
 
     pub async fn set_mds_export(
@@ -2935,9 +2941,8 @@ impl TplusWsClient {
     ///
     /// This calls `POST /logout`, which revokes ALL of the user's tokens
     /// across every session (not just this client's), so other clients
-    /// authenticated as the same user are logged out too. It does NOT close
-    /// any already-open WebSocket streams (e.g. from `subscribe_orders`) -
-    /// those keep running until the caller drops them.
+    /// authenticated as the same user are logged out too. OMS closes the
+    /// user's open WebSocket streams within about a second.
     ///
     /// Requires a token from a prior `authenticate`/`set_auth_token` call;
     /// returns an error without sending a request otherwise. On a 2xx
@@ -2964,7 +2969,7 @@ impl TplusWsClient {
     /// Authenticated request with a JSON body. Parses a 2xx response as `R`;
     /// any other status becomes [`RestError`] (the OMS `{"error": {...}}`
     /// envelope when the body parses as one, otherwise the raw body text).
-    async fn send_signed_json<T: Serialize + Sync, R: serde::de::DeserializeOwned>(
+    async fn send_signed_json<T: Serialize + Sync, R: DeserializeOwned>(
         &self,
         method: reqwest::Method,
         path: &str,
@@ -2972,19 +2977,12 @@ impl TplusWsClient {
         user: &dyn AccountSigner,
     ) -> anyhow::Result<R> {
         let url = self.base.join(path)?;
-        let response = self
-            .send(
-                self.with_auth(self.client.request(method, url), user)
-                    .await?
-                    .json(body),
-            )
-            .await?;
-        let status = response.status();
-        let text = response.text().await?;
-        if !status.is_success() {
-            return Err(RestError::from_response(status, &text).into());
-        }
-        Ok(serde_json::from_str(&text)?)
+        self.send_json(
+            self.with_auth(self.client.request(method, url), user)
+                .await?
+                .json(body),
+        )
+        .await
     }
 
     /// `POST /orders/create` — REST equivalent of [`Self::create_order_wait_ack`],
@@ -3147,18 +3145,11 @@ impl TplusWsClient {
         user: &dyn AccountSigner,
     ) -> anyhow::Result<UserOrdersPageResponse> {
         let url = self.base.join(&format!("orders/user/{user_id}"))?;
-        let response = self
-            .send(
-                self.with_auth(self.client.get(url).query(query), user)
-                    .await?,
-            )
-            .await?;
-        let status = response.status();
-        let text = response.text().await?;
-        if !status.is_success() {
-            return Err(RestError::from_response(status, &text).into());
-        }
-        Ok(serde_json::from_str(&text)?)
+        self.send_json(
+            self.with_auth(self.client.get(url).query(query), user)
+                .await?,
+        )
+        .await
     }
 
     /// `GET /orders/user/{user_id}/{asset_id}` with every query parameter the OMS
@@ -3260,7 +3251,7 @@ impl TplusWsClient {
 /// `user`'s add-signer request for `terms`, signed over `nonce`: the request
 /// `/auth/with-signer` logs in with and `/multisig/add-signer` registers.
 /// Refuse a login nonce that could be another payload the same key signs, such as the JSON
-/// of a withdrawal: a login signs the nonce alone.
+/// of a withdrawal, on top of the service tag a login signs before the nonce.
 fn ensure_opaque_nonce(nonce: &str) -> anyhow::Result<()> {
     let is_opaque = |byte: u8| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_');
     anyhow::ensure!(
@@ -3447,15 +3438,7 @@ impl TplusClient for TplusWsClient {
                 .append_pair("market_type", market_type.as_str());
         }
 
-        let response = self.send(self.client.get(url.clone())).await?;
-        let status = response.status();
-        let text = response.text().await?;
-        if !status.is_success() {
-            return Err(RestError::from_response(status, &text).into());
-        }
-
-        serde_json::from_str(&text)
-            .map_err(|err| anyhow!("Failed to parse markets page: {err}. Raw: {text}"))
+        self.send_json(self.client.get(url)).await
     }
 
     async fn ensure_market(
@@ -3695,8 +3678,8 @@ mod tests {
     fn ws_url_changes_only_the_scheme() {
         for (input, expected) in [
             (
-                "http://oms.example.com:8080/api?source=http",
-                "ws://oms.example.com:8080/api?source=http",
+                "http://oms-http.tplus-staging-main.svc.cluster.local:8080/api?source=http",
+                "ws://oms-http.tplus-staging-main.svc.cluster.local:8080/api?source=http",
             ),
             (
                 "https://oms-http.example.com/control",

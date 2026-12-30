@@ -10,25 +10,42 @@ use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
 #[messages_common::response_schema_fields]
+#[messages_common::wire_codec]
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, ToSchema)]
 pub struct Order {
+    #[musli(name = 0)]
     pub user_order: UserOrder,
+    #[musli(name = 1)]
     pub signature: Vec<u8>,
+    #[musli(name = 2)]
     #[schema(example = 1750146943779456128u64)]
     pub book_timestamp_ns: u64,
+    #[musli(name = 3, default, skip_encoding_if = Option::is_none)]
     pub limit_overrides: Option<ReplaceOrder>,
+    #[musli(name = 4, default, skip_encoding_if = Option::is_none)]
     pub limit_overrides_signature: Option<Vec<u8>>,
+    #[musli(name = 5, default, skip_encoding_if = Option::is_none)]
     pub amend_overrides: Option<AmendOrder>,
+    #[musli(name = 6, default, skip_encoding_if = Option::is_none)]
     pub trigger_touched: Option<bool>,
     /// System-initiated liquidation order.
+    /// It carries no user signature; it is the marker the CE uses to skip the
+    /// signature check.
+    #[musli(name = 7)]
     pub is_liquidation: bool,
     /// System-initiated auto-deleverage (ADL) order.
+    /// Like `is_liquidation`: no user signature;
+    /// CE skip the signature check and the OMS bypass the active-orderbook filter.
+    #[musli(name = 8)]
     pub is_auto_deleverage: bool,
+    #[musli(name = 9, default)]
     #[serde(default)]
     pub additional_signers: Vec<AdditionalSigner>,
+    #[musli(name = 10, default)]
     #[serde(default)]
     pub limit_overrides_additional_signers: Vec<AdditionalSigner>,
     /// Trusted orderbook timestamp for replacement signer-window validation.
+    #[musli(name = 11, default, skip_encoding_if = Option::is_none)]
     #[serde(default)]
     pub limit_overrides_book_timestamp_ns: Option<u64>,
 }

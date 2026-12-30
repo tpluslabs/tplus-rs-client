@@ -10,12 +10,18 @@
 //!
 //! The vault is deployed from the `deposit_vault` binding (artifact bytecode);
 //! the mock token / executor bytecode is embedded from
-//! `tests/artifacts/*.bin`.
+//! `tests/artifacts/*.bin` (so CI needs no contracts checkout). Set
+//! `TPLUS_CONTRACTS_PATH` to read the token bytecode from a live
+//! `tplus-contracts` Foundry `out/` instead.
+
+use std::time::Duration;
 
 use alloy::contract::{CallBuilder, CallDecoder};
+use alloy::eips::BlockId;
 use alloy::network::{EthereumWallet, TransactionBuilder};
 use alloy::node_bindings::{Anvil, AnvilInstance};
 use alloy::primitives::{Address, B256, Bytes, U256, keccak256};
+use alloy::providers::ext::{AnvilApi, TxPoolApi};
 use alloy::providers::{Provider, ProviderBuilder};
 use alloy::rpc::types::{TransactionReceipt, TransactionRequest};
 use alloy::signers::local::PrivateKeySigner;
@@ -24,7 +30,7 @@ use alloy::sol_types::{SolCall, SolValue};
 use chain_messages::api::deposit::DepositAddress;
 use orderbook_messages::user_requests::SettlementMode;
 use tplus_client_managers::{
-    DepositAddressError, DepositArgs, DepositManager, ExecuteWithdrawalArgs, SettlementManager,
+    DepositAddressError, DepositArgs, DepositManager, QueuedWithdrawal, SettlementManager,
     WithdrawalApproval, WithdrawalInfo, WithdrawalManager,
 };
 use tplus_evm::credential_manager::{ERC1967ProxyFactory, ProxyDeployed};
@@ -84,11 +90,29 @@ fn parse_hex(s: &str) -> Bytes {
     Bytes::from(hex::decode(s).expect("valid hex bytecode"))
 }
 
+/// Creation bytecode for a contract built from `tplus-contracts`. Prefers the
+/// live Foundry `out/` when `TPLUS_CONTRACTS_PATH` is set, else the committed
+/// snapshot embedded at compile time.
+fn contracts_code(name: &str, embedded: &str) -> Bytes {
+    if let Ok(dir) = std::env::var("TPLUS_CONTRACTS_PATH") {
+        let path = format!("{dir}/out/{name}.sol/{name}.json");
+        if let Ok(text) = std::fs::read_to_string(&path) {
+            let v: serde_json::Value = serde_json::from_str(&text).expect("artifact json");
+            let obj = v["bytecode"]["object"].as_str().expect("bytecode.object");
+            return parse_hex(obj);
+        }
+    }
+    parse_hex(embedded)
+}
+
 fn erc20_code() -> Bytes {
-    parse_hex(include_str!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/tests/artifacts/MockERC20.bin"
-    )))
+    contracts_code(
+        "MockERC20",
+        include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/artifacts/MockERC20.bin"
+        )),
+    )
 }
 
 fn executor_code() -> Bytes {
@@ -283,6 +307,44 @@ fn secret_bytes(key: &str) -> [u8; 32] {
     v.try_into().expect("32-byte key")
 }
 
+/// A withdrawal of `ONE` `token` from `USER` to the depositor, approved by `admin` until `expiry`.
+fn build_queued_withdrawal(
+    admin: &ApprovalSigner,
+    vault: Address,
+    token: Address,
+    nonce: u64,
+    expiry: u64,
+) -> QueuedWithdrawal {
+    let target = signer(KEY_DEPOSITOR).address();
+    let amount = U256::from(ONE);
+    let epoch_hash = B256::repeat_byte(0x11);
+    let signature = admin.sign_withdrawal(&UnsignedWithdrawal {
+        vault,
+        chain_id: CHAIN_ID,
+        user: USER,
+        token,
+        amount,
+        nonce,
+        valid_until: U256::from(expiry),
+        epoch_hash,
+        target,
+    });
+    QueuedWithdrawal {
+        info: WithdrawalInfo {
+            asset: token,
+            nonce,
+            target: addr_word(target),
+            chain_id: CHAIN_ID,
+        },
+        approvals: vec![WithdrawalApproval {
+            signature,
+            expiry,
+            epoch_hash,
+            amount,
+        }],
+    }
+}
+
 fn try_anvil() -> Option<AnvilInstance> {
     Anvil::new().try_spawn().ok()
 }
@@ -367,7 +429,7 @@ async fn test_deposit_credits_the_vault() {
 
 #[tokio::test]
 #[ignore = "requires anvil (Foundry) on PATH; run with --ignored"]
-async fn test_withdraw_pays_out_with_admin_signature() {
+async fn test_withdrawals_pay_out_lowest_nonce_first_with_admin_signatures() {
     let Some(anvil) = try_anvil() else {
         eprintln!("anvil not found; skipping");
         return;
@@ -392,53 +454,85 @@ async fn test_withdraw_pays_out_with_admin_signature() {
         .await
         .unwrap();
     assert_eq!(domain_separator, vault_domain_separator(vault, CHAIN_ID));
-    let amount = U256::from(7 * ONE);
-    confirm(Erc20::new(token, &owner).mint(vault, amount)).await;
-
-    let target = signer(KEY_DEPOSITOR).address();
-    let valid_until = U256::from(4_000_000_000u64);
-    let epoch_hash = B256::repeat_byte(0x11);
-    let signature = admin.sign_withdrawal(&UnsignedWithdrawal {
-        vault,
-        chain_id: CHAIN_ID,
-        user: USER,
-        token,
-        amount,
-        nonce: 0,
-        valid_until,
-        epoch_hash,
-        target,
-    });
+    confirm(Erc20::new(token, &owner).mint(vault, U256::from(2 * ONE))).await;
 
     let mgr = WithdrawalManager::new(caller, vault, USER);
-    mgr.execute_withdrawal(ExecuteWithdrawalArgs {
-        info: WithdrawalInfo {
-            asset: token,
-            nonce: 0,
-            target: addr_word(target),
-            chain_id: CHAIN_ID,
-        },
-        approvals: vec![WithdrawalApproval {
-            signature,
-            expiry: 4_000_000_000,
-            epoch_hash,
-            amount,
-        }],
-        target: None, // defaults to info.target as an EVM address
-        user: Some(USER),
-        wait: true,
-    })
-    .await
-    .unwrap();
+    // Nonce 1 first would move the vault's count past nonce 0 and strand it.
+    let queued = [1, 0]
+        .map(|nonce| build_queued_withdrawal(&admin, vault, token, nonce, 4_000_000_000))
+        .to_vec();
+    let executed = mgr
+        .execute_approved_withdrawals(queued, Some(USER))
+        .await
+        .unwrap();
 
+    let executed_nonces: Vec<u64> = executed.iter().map(|info| info.nonce).collect();
+    assert_eq!(executed_nonces, vec![0, 1]);
     let recipient_bal = Erc20::new(token, &owner)
-        .balanceOf(target)
+        .balanceOf(signer(KEY_DEPOSITOR).address())
         .call()
         .await
         .unwrap();
-    assert_eq!(recipient_bal, amount);
+    assert_eq!(recipient_bal, U256::from(2 * ONE));
     let count = mgr.get_withdrawal_count(Some(USER)).await.unwrap();
-    assert_eq!(count, 1);
+    assert_eq!(count, 2);
+}
+
+#[tokio::test]
+#[ignore = "requires anvil (Foundry) on PATH; run with --ignored"]
+async fn test_a_reverted_withdrawal_stops_the_later_ones() {
+    let Some(anvil) = try_anvil() else {
+        eprintln!("anvil not found; skipping");
+        return;
+    };
+    let url = anvil.endpoint_url();
+    let owner = provider_for(&url, KEY_OWNER);
+    let caller = provider_for(&url, KEY_EXECUTOR);
+    let admin = ApprovalSigner::from_secret(&secret_bytes(KEY_ADMIN)).unwrap();
+
+    let token = deploy_erc20(&owner, "TKN").await;
+    let vault = deploy_vault(
+        &owner,
+        signer(KEY_OWNER).address(),
+        admin.address(),
+        admin.address(),
+    )
+    .await;
+    confirm(Erc20::new(token, &owner).mint(vault, U256::from(2 * ONE))).await;
+
+    let latest = owner.get_block(BlockId::latest()).await.unwrap().unwrap();
+    let expiry = latest.header.timestamp + 3_600;
+    let queued = vec![
+        build_queued_withdrawal(&admin, vault, token, 0, expiry),
+        build_queued_withdrawal(&admin, vault, token, 1, 4_000_000_000),
+    ];
+
+    // Nonce 0 is sent while its approval is live and mined once it has expired.
+    owner.anvil_set_auto_mine(false).await.unwrap();
+    let mine_past_expiry = async {
+        while owner.txpool_status().await.unwrap().pending == 0 {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        owner
+            .anvil_set_next_block_timestamp(expiry + 1)
+            .await
+            .unwrap();
+        owner.anvil_set_auto_mine(true).await.unwrap();
+        owner.evm_mine(None).await.unwrap();
+    };
+    let mgr = WithdrawalManager::new(caller, vault, USER);
+    let (executed, ()) = tokio::join!(
+        mgr.execute_approved_withdrawals(queued, Some(USER)),
+        mine_past_expiry
+    );
+
+    let error = format!("{:#}", executed.unwrap_err());
+    assert!(
+        error.contains("Withdrawal nonce 0 failed; already executed: []")
+            && error.contains("reverted"),
+        "{error}"
+    );
+    assert_eq!(mgr.get_withdrawal_count(Some(USER)).await.unwrap(), 0);
 }
 
 #[tokio::test]

@@ -3,6 +3,7 @@ use serde::{Deserialize, Serialize};
 use std::num::NonZeroU64;
 use utoipa::ToSchema;
 
+#[messages_common::wire_codec(transparent)]
 #[derive(
     Serialize, Deserialize, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug, ToSchema, Hash,
 )]
@@ -28,6 +29,7 @@ impl AccountIndex {
 }
 
 /// Trading account number, 1 or more. Account 0 is the Funding account, which does not trade.
+#[messages_common::wire_codec(transparent)]
 #[derive(
     Serialize, Deserialize, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug, Hash, ToSchema,
 )]

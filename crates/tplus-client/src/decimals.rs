@@ -87,19 +87,20 @@ mod tests {
         for decimals in -6_i8..=18 {
             for units in [0, 1, 9, 10, 123_456_789, u64::MAX] {
                 let value = if decimals >= 0 {
-                    Decimal::from_i128_with_scale(
+                    Decimal::try_from_i128_with_scale(
                         i128::from(units),
                         u32::from(decimals.unsigned_abs()),
                     )
                 } else {
-                    Decimal::from_i128_with_scale(
+                    Decimal::try_from_i128_with_scale(
                         i128::from(units)
                             * 10_i128
                                 .checked_pow(u32::from(decimals.unsigned_abs()))
                                 .unwrap(),
                         0,
                     )
-                };
+                }
+                .unwrap();
                 let scaled = to_book_units(value, decimals, "quantity").unwrap();
                 assert_eq!(scaled, units, "{value} at {decimals}");
             }

@@ -21,6 +21,7 @@ impl From<UserPublicKeyRepr> for UserPublicKey {
 /// t+ user public keys are derived using the ed25519 format which is 32-bytes.
 /// A benefit to using 32-bytes is that it fits into the EVM word size and
 /// can be used as hash-map keys on smart-contracts.
+#[messages_common::wire_codec(transparent)]
 #[derive(Clone, PartialEq, Eq, Hash, PartialOrd, Ord, From, Copy, Default)]
 pub struct UserPublicKey(pub [u8; 32]);
 
@@ -259,12 +260,15 @@ mod tests {
     }
 
     #[test]
-    fn test_bitcode() {
+    fn test_musli_wire() {
         let user = UserPublicKey(hex!(
             "eb886a56f9f0efa64432678cebf1270e9314a758e6eb697a606202a451e3e82e"
         ));
         assert_eq!(
-            bitcode::deserialize::<UserPublicKey>(&bitcode::serialize(&user).unwrap()).unwrap(),
+            messages_common::musli_wire::from_slice::<UserPublicKey>(
+                &messages_common::musli_wire::to_vec(&user).unwrap()
+            )
+            .unwrap(),
             user
         );
     }

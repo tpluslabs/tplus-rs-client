@@ -1,4 +1,4 @@
-//! Minimal settlement example.
+//! Minimal settler, modeled on demo-algos `settler/service.py`.
 //!
 //! Two calls: `init_settlement` asks the OMS to authorize the swap and returns
 //! the clearing-engine approval; `execute_atomic_settlement` submits the swap
@@ -65,7 +65,7 @@ async fn main() -> anyhow::Result<()> {
 
     // 1. Authorize the swap with the OMS and receive the CE approval.
     //
-    // Build the `TxSettlementRequest` from the wire types (which carry
+    // Build the `TxSettlementRequest` from the tplus-messages types (which carry
     // their own serde encoding) and sign it with the user's ed25519 key.
     let mut client = TplusWsClient::local(api_url.parse()?);
     client.authenticate(&oms_user).await?;

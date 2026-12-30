@@ -2,10 +2,16 @@
 //! retries of `SERVER_BUSY` admission rejections, and renewing the session token
 //! shortly before it expires.
 
+use crate::api::directory_url;
+use crate::rest_error::RestError;
+use anyhow::anyhow;
 use oms_messages::auth::AuthToken;
 use orderbook_messages::user::UserPublicKey;
+use reqwest::{Client, Response};
+use serde::de::DeserializeOwned;
 use std::sync::{PoisonError, RwLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use url::Url;
 
 /// Default per-request timeout.
 pub const DEFAULT_REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
@@ -80,6 +86,42 @@ impl HttpPolicy {
             now_ns().saturating_add(u64::try_from(margin.as_nanos()).unwrap_or(u64::MAX))
                 >= token.expiry_ns
         })
+    }
+}
+
+/// The response body as `T`, or a [`RestError`] for a non-2xx status.
+pub(crate) async fn parse_json_response<T: DeserializeOwned>(
+    response: Response,
+) -> anyhow::Result<T> {
+    let path = response.url().path().to_owned();
+    let status = response.status();
+    let text = response.text().await?;
+    if !status.is_success() {
+        return Err(RestError::from_response(status, &text).into());
+    }
+
+    serde_json::from_str(&text).map_err(|err| anyhow!("Failed to parse {path}: {err}. Raw: {text}"))
+}
+
+/// A base URL and HTTP client for unauthenticated `GET` requests.
+#[derive(Clone, Debug)]
+pub(crate) struct PublicHttp {
+    base: Url,
+    client: Client,
+}
+
+impl PublicHttp {
+    pub fn new(base: Url) -> anyhow::Result<Self> {
+        let client = Client::builder().timeout(DEFAULT_REQUEST_TIMEOUT).build()?;
+        Ok(Self {
+            base: directory_url(&base),
+            client,
+        })
+    }
+
+    pub(crate) async fn get_json<T: DeserializeOwned>(&self, path: &str) -> anyhow::Result<T> {
+        let response = self.client.get(self.base.join(path)?).send().await?;
+        parse_json_response(response).await
     }
 }
 
@@ -196,9 +238,25 @@ pub(crate) fn busy_retry_delay(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use reqwest::header::{HeaderMap, HeaderValue, RETRY_AFTER};
+    use serde_json::Value;
+    use wiremock::matchers::{method, path};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    /// A server answering one `GET {base}{route}` with `body`, and that base, under a path prefix.
+    pub(crate) async fn mock_public_get(route: &str, body: Value) -> (MockServer, Url) {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path(format!("/ce{route}")))
+            .respond_with(ResponseTemplate::new(200).set_body_json(body))
+            .expect(1)
+            .mount(&server)
+            .await;
+        let base = Url::parse(&format!("{}/ce", server.uri())).expect("a mock server URI parses");
+        (server, base)
+    }
 
     fn busy_body(retry_after_ms: u64) -> Vec<u8> {
         serde_json::to_vec(&serde_json::json!({"error": {

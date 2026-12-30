@@ -2,9 +2,12 @@ use serde::{Deserialize, Serialize};
 use std::fmt::Display;
 use utoipa::ToSchema;
 
+#[messages_common::wire_codec]
 #[derive(Debug, PartialEq, Eq, Clone, Copy, Serialize, Deserialize, ToSchema)]
 pub enum OrderSide {
-    Buy,  // Buy<=>Bid
+    #[musli(name = 0)]
+    Buy, // Buy<=>Bid
+    #[musli(name = 1)]
     Sell, // Sell<=>Ask
 }
 

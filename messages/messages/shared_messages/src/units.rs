@@ -6,6 +6,7 @@ use std::cmp::Ordering;
 use std::ops::{Div, Mul};
 
 /// Tokens normalized to inventory decimals, before representation valuation.
+#[messages_common::wire_codec(transparent)]
 #[derive(
     PartialEq,
     Eq,
@@ -56,6 +57,7 @@ impl RepresentationAmount {
 
 /// Canonical asset units at inventory decimals. Construct after validating an
 /// indexed amount or converting representation tokens at the applicable rate.
+#[messages_common::wire_codec(transparent)]
 #[derive(
     Clone,
     Copy,
@@ -104,6 +106,7 @@ impl CanonicalAmount {
 
 /// U256 value in its chain decimals. It is its own type to avoid passing ChainU256 for inventory
 /// values.
+#[messages_common::wire_codec(transparent)]
 #[derive(
     PartialEq,
     Eq,

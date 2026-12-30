@@ -4,27 +4,39 @@ use std::collections::HashSet;
 use utoipa::ToSchema;
 
 /// Signer identity with multicurve support.
+#[messages_common::wire_codec]
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, Hash, ToSchema)]
 pub enum SignerKey {
+    #[musli(name = 0)]
     Ed25519([u8; 32]),
     /// secp256k1 pubkey (e.g EVM wallets).
+    #[musli(name = 1)]
     Secp256k1(#[serde(with = "serde_33")] [u8; 33]),
     /// P-256/secp256r1 pubkey (raw payload).
+    #[musli(name = 2)]
     P256(#[serde(with = "serde_33")] [u8; 33]),
     /// P-256/secp256r1 pubkey with WebAuthn ceremony.
+    #[musli(name = 3)]
     WebAuthn(#[serde(with = "serde_33")] [u8; 33]),
 }
 
+#[messages_common::wire_codec]
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
 pub struct WebAuthnAssertion {
+    #[musli(name = 0)]
     pub authenticator_data: Vec<u8>,
+    #[musli(name = 1)]
     pub client_data_json: Vec<u8>,
+    #[musli(name = 2)]
     pub signature: Vec<u8>,
 }
 
+#[messages_common::wire_codec]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 pub struct WebAuthnConfig {
+    #[musli(name = 0)]
     pub rp_id: String,
+    #[musli(name = 1)]
     pub expected_origins: Vec<String>,
 }
 
@@ -48,20 +60,39 @@ impl SignerKey {
     }
 }
 
-/// Permission level an action requires, for threshold lookup. Totally ordered: low < medium < high.
+/// Permission level an action requires, ordered `read_only` < `low` < `medium` < `high`.
+/// `read_only` lets a signer log in to read the account.
+#[messages_common::wire_codec]
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, ToSchema)]
-#[serde(rename_all = "lowercase")]
+#[serde(rename_all = "snake_case")]
 pub enum MultisigPermissionLevel {
-    Low,
-    Medium,
-    High,
+    #[musli(name = 0)]
+    Low = 1,
+    #[musli(name = 1)]
+    Medium = 2,
+    #[musli(name = 2)]
+    High = 3,
+    #[musli(name = 3)]
+    ReadOnly = 0,
 }
 
-/// Threshold required for each permission level.
+/// Thresholds an account sets for the `low`, `medium` and `high` permission levels.
+#[messages_common::wire_codec]
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, ToSchema)]
 pub struct MultisigThresholds {
+    /// Cumulative signer weight required for low-impact actions (placing orders,
+    /// clear-position, transfers, cancelling a queued transfer, token liability repayment,
+    /// resuming withdrawals). Must be > 0; default 1.
+    #[musli(name = 0)]
     pub low: u32,
+    /// Cumulative signer weight required for medium-impact actions (settlements,
+    /// cross-venue margin changes). Must be > 0; default 1.
+    #[musli(name = 1)]
     pub medium: u32,
+    /// Cumulative signer weight required for high-impact actions (chain withdrawals,
+    /// multisig config changes, adding an uncapped signer or changing an existing one). Must
+    /// be > 0 and at most the total weight of the signers able to act at this level; default 1.
+    #[musli(name = 2)]
     pub high: u32,
 }
 
@@ -76,8 +107,12 @@ impl Default for MultisigThresholds {
 }
 
 impl MultisigThresholds {
+    /// `read_only` threshold of every account, met by any one signer with weight.
+    pub const READ_ONLY: u32 = 1;
+
     pub fn threshold_for(&self, level: MultisigPermissionLevel) -> u32 {
         match level {
+            MultisigPermissionLevel::ReadOnly => Self::READ_ONLY,
             MultisigPermissionLevel::Low => self.low,
             MultisigPermissionLevel::Medium => self.medium,
             MultisigPermissionLevel::High => self.high,
@@ -86,21 +121,26 @@ impl MultisigThresholds {
 }
 
 /// Signer entry with expiration constraints.
+#[messages_common::wire_codec]
 #[derive(Deserialize, Debug, Clone, PartialEq, Eq, ToSchema)]
 pub struct SignerEntry {
     /// The signer's public key and scheme: Ed25519, secp256k1, P-256, or WebAuthn (a P-256 key
     /// used through a WebAuthn ceremony).
+    #[musli(name = 0)]
     pub key: SignerKey,
     /// Weight this signer adds toward the action's threshold when it co-signs, unless the action
     /// is above its `max_multisig_permission_level`.
+    #[musli(name = 1)]
     pub weight: u32,
     /// When the signer was first added, in nanoseconds since the Unix epoch. The CE sets it; a
     /// value sent in a config update is ignored.
+    #[musli(name = 2)]
     pub created_at_ns: u64,
     /// Date after which the signer signs nothing, in nanoseconds since the Unix epoch: every action
     /// it co-signs is checked against the current time, and once past it the request is refused.
     /// `null` means no expiry. `/multisig/add-signer` never sets it; a deposit's signer config
     /// turns `0` into `null`.
+    #[musli(name = 3, default, skip_encoding_if = Option::is_none)]
     #[schema(required)]
     pub expires_at_ns: Option<u64>,
     /// How long after `created_at_ns` the signer may sign orders, in nanoseconds. Only orders are
@@ -109,10 +149,12 @@ pub struct SignerEntry {
     /// `0` admits only orders whose book timestamp is at or before `created_at_ns`.
     /// `/multisig/add-signer` always sets a number (its `session_duration_ns`); a deposit's signer
     /// config turns `0` into `null`.
+    #[musli(name = 4, default, skip_encoding_if = Option::is_none)]
     #[schema(required)]
     pub max_signing_window_ns: Option<u64>,
-    /// Highest permission level this signer may act at. On an action above it, its signature is
-    /// ignored and adds no weight; the other signatures decide. Absent means `high` (uncapped).
+    /// Highest permission level this signer may act at. On an action above it, its signature adds
+    /// no weight, and an expired or out-of-window signer still rejects the request. Absent means `high`.
+    #[musli(name = 5, default, skip_encoding_if = Option::is_none)]
     // serde(default) so entries serialized before this field existed still decode.
     #[serde(default)]
     #[schema(nullable = false)]
@@ -174,10 +216,19 @@ impl SignerEntry {
 }
 
 /// Per-user multisig configuration.
+#[messages_common::wire_codec]
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, ToSchema)]
 pub struct MultisigConfig {
+    /// Weight the account's master Ed25519 key contributes toward the action threshold when
+    /// it signs.
+    #[musli(name = 0)]
     pub master_weight: u32,
+    /// Additional registered signers; each contributes its `weight` toward the threshold when
+    /// it co-signs. Expired signers and signers outside their signing window contribute nothing.
+    #[musli(name = 1)]
     pub signers: Vec<SignerEntry>,
+    /// Required cumulative signer weight per permission level.
+    #[musli(name = 2)]
     pub thresholds: MultisigThresholds,
 }
 
@@ -264,13 +315,55 @@ impl MultisigConfig {
     }
 }
 
+#[messages_common::wire_codec]
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, ToSchema)]
 pub struct AdditionalSigner {
+    #[musli(name = 0)]
     pub signer: SignerKey,
+    #[musli(name = 1)]
     pub signature: Vec<u8>,
 }
 
 /// Implemented by request types to declare the multisig permission level they require.
 pub trait MultisigPermission {
     fn permission_level(&self) -> MultisigPermissionLevel;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use MultisigPermissionLevel::{High, Low, Medium, ReadOnly};
+
+    #[test]
+    fn test_multisig_permission_level_orders_read_only_lowest() {
+        assert!(ReadOnly < Low && Low < Medium && Medium < High);
+    }
+
+    #[test]
+    fn test_multisig_permission_level_keeps_wire_names_and_indexes() {
+        for (index, (level, name)) in [
+            (Low, "low"),
+            (Medium, "medium"),
+            (High, "high"),
+            (ReadOnly, "read_only"),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            assert_eq!(serde_json::json!(level), name);
+            let level_bytes = bincode::serialize(&level).expect("a level encodes");
+            assert_eq!(level_bytes, (index as u32).to_le_bytes(), "{name}");
+        }
+    }
+
+    #[test]
+    fn test_threshold_for_returns_each_level_threshold() {
+        let thresholds = MultisigThresholds {
+            low: 2,
+            medium: 3,
+            high: 4,
+        };
+        let weights = [ReadOnly, Low, Medium, High].map(|level| thresholds.threshold_for(level));
+        assert_eq!(weights, [1, 2, 3, 4]);
+    }
 }

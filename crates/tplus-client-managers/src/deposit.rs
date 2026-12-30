@@ -108,7 +108,8 @@ impl<P: Provider> DepositManager<P> {
             .await?;
         let hash = *pending.tx_hash();
         if args.wait {
-            pending.get_receipt().await?;
+            let receipt = pending.get_receipt().await?;
+            anyhow::ensure!(receipt.status(), "Deposit transaction {hash} reverted");
         }
         Ok(hash)
     }

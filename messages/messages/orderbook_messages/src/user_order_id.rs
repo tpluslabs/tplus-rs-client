@@ -1,5 +1,7 @@
-//! Order identifiers provided by the user.
-
+//! A type representing user-provided identifiers for orders during submission
+//!
+//! Not to be confused with the internal identifier used by the order book
+//! (see [`OrderId`]).
 use anyhow::anyhow;
 use base64::{prelude::BASE64_STANDARD, Engine};
 use compact_str::CompactString;
@@ -7,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use std::{fmt::Display, str::FromStr};
 use uuid::Uuid;
 
-/// The maximum length of an [`UserOrderId`] string in bytes
+/// The maximum length of an [`OrderId`] string in bytes
 pub const OID_MAX_LEN_BYTES: usize = 24;
 
 /// User-defined identifier for orders submitted to the T+ system
@@ -21,6 +23,7 @@ pub const OID_MAX_LEN_BYTES: usize = 24;
 /// - It mitigates a potential DoS vector whereby an adversary submits orders
 ///    with extremely large IDs (or, equivalently, many orders with still
 ///    large IDs) and exhaust memory in either the OB or the OMS.
+#[messages_common::wire_codec(transparent)]
 #[derive(Serialize, Deserialize, Clone, PartialEq, Eq, PartialOrd, Ord, Default, Debug, Hash)]
 pub struct UserOrderId(pub CompactString);
 

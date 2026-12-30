@@ -7,8 +7,10 @@ use std::fmt;
 use utoipa::ToSchema;
 
 #[messages_common::response_schema_fields]
+#[messages_common::wire_codec]
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub struct JsonPriceLevelUpdated {
+    #[musli(name = 0)]
     #[serde(
         serialize_with = "serialize_bid_levels",
         deserialize_with = "deserialize_levels"
@@ -18,6 +20,7 @@ pub struct JsonPriceLevelUpdated {
     /// quantity removes the level. Empty when `reset` is true.
     pub bids: Vec<JsonLevel>,
 
+    #[musli(name = 1)]
     #[serde(
         serialize_with = "serialize_ask_levels",
         deserialize_with = "deserialize_levels"
@@ -27,16 +30,19 @@ pub struct JsonPriceLevelUpdated {
     /// quantity removes the level. Empty when `reset` is true.
     pub asks: Vec<JsonLevel>,
 
+    #[musli(name = 2)]
     pub sequence_number: u64,
 
     /// The book was replaced: drop every level held for the market and fetch
     /// the full depth again. A reset carries no levels.
+    #[musli(name = 3, default)]
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub reset: bool,
 
     /// The depth this update builds may not reflect the book: present when
     /// true, omitted otherwise, as `reset` is. A reset replaces the depth whole
     /// and clears this; until then, treat the depth as unreliable.
+    #[musli(name = 4, default)]
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub stale: bool,
 
@@ -45,19 +51,24 @@ pub struct JsonPriceLevelUpdated {
     /// epoch: the orderbook's time of the last update applied. It moves
     /// without a level in the frame when a level changed and changed back.
     /// Null while no book is held.
+    #[musli(name = 5, default, skip_encoding_if = Option::is_none)]
     #[serde(default)]
     #[schema(example = 1750146943123456789u64)]
     pub timestamp_ns: Option<u64>,
 
     /// `timestamp_ns` in milliseconds.
+    #[musli(name = 6, default, skip_encoding_if = Option::is_none)]
     #[serde(default)]
     #[schema(example = 1750146943123u64)]
     pub timestamp_ms: Option<u64>,
 }
 
+#[messages_common::wire_codec]
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct JsonLevel {
+    #[musli(name = 0)]
     pub price: Decimal,
+    #[musli(name = 1)]
     pub quantity: Decimal,
 }
 

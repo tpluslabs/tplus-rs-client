@@ -42,6 +42,7 @@ pub mod asset_config;
 pub mod asset_registry;
 pub mod funding_fee_tier;
 pub mod multisig;
+pub mod operator_settings;
 pub mod risk_parameters;
 pub mod risk_params_map;
 pub mod serde_u64_key;

@@ -7,46 +7,66 @@ use std::fmt::Display;
 use std::str::FromStr;
 use utoipa::ToSchema;
 
+#[messages_common::wire_codec]
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, ToSchema,
 )]
 pub enum Interval {
+    #[musli(name = 0)]
     #[serde(rename = "1S")]
     Sec1,
+    #[musli(name = 1)]
     #[serde(rename = "5S")]
     Sec5,
+    #[musli(name = 2)]
     #[serde(rename = "15S")]
     Sec15,
+    #[musli(name = 3)]
     #[serde(rename = "30S")]
     Sec30,
+    #[musli(name = 4)]
     #[serde(rename = "1")]
     Min1,
+    #[musli(name = 5)]
     #[serde(rename = "3")]
     Min3,
+    #[musli(name = 6)]
     #[serde(rename = "5")]
     Min5,
+    #[musli(name = 7)]
     #[serde(rename = "15")]
     Min15,
+    #[musli(name = 8)]
     #[serde(rename = "30")]
     Min30,
+    #[musli(name = 9)]
     #[serde(rename = "60")]
     Hour1,
+    #[musli(name = 10)]
     #[serde(rename = "120")]
     Hour2,
+    #[musli(name = 11)]
     #[serde(rename = "240")]
     Hour4,
+    #[musli(name = 12)]
     #[serde(rename = "360")]
     Hour6,
+    #[musli(name = 13)]
     #[serde(rename = "480")]
     Hour8,
+    #[musli(name = 14)]
     #[serde(rename = "720")]
     Hour12,
+    #[musli(name = 15)]
     #[serde(rename = "1D")]
     Day1,
+    #[musli(name = 16)]
     #[serde(rename = "3D")]
     Day3,
+    #[musli(name = 17)]
     #[serde(rename = "1W")]
     Week1,
+    #[musli(name = 18)]
     #[serde(rename = "1M")]
     Month1,
 }

@@ -16,7 +16,7 @@ pub use settlement::{
     ExecuteSettlementArgs, SettlementApproval, SettlementInfo, SettlementManager,
 };
 pub use withdrawal::{
-    ExecuteWithdrawalArgs, WithdrawalApproval, WithdrawalInfo, WithdrawalManager,
+    ExecuteWithdrawalArgs, QueuedWithdrawal, WithdrawalApproval, WithdrawalInfo, WithdrawalManager,
 };
 
 /// The EVM address left-aligned in a 32-byte value; errors when any later byte is set.

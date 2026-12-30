@@ -1,4 +1,6 @@
-//! EVM approval signing.
+//! EVM approval signing, ported from `tplus-core`'s clearing-engine
+//! (`ce-state-machine`'s `inventory::{settlement,withdrawals}::signature` and
+//! the `domains` crate).
 //!
 //! `DepositVault.withdraw` and `executeAtomicSettlement` verify a plain
 //! secp256k1 signature recovered to an administrator address over a keccak256
@@ -29,7 +31,7 @@ fn addr_word(addr: Address) -> [u8; 32] {
     w
 }
 
-/// The `DepositVault` domain separator for a vault, encoded for the contract.
+/// The `DepositVault` domain separator for a vault, as computed by `domains::vault_domain_separator`.
 pub fn vault_domain_separator(vault: Address, chain_id: u64) -> B256 {
     let ca = ChainAddress::from_evm(vault, chain_id);
     let chain = ca.chain();
@@ -119,7 +121,7 @@ impl UnsignedWithdrawal {
 }
 
 /// A secp256k1 operator key (vault administrator / CE signer) that produces
-/// `DepositVault` approval signatures.
+/// `DepositVault` approval signatures. Mirrors `encryption::sign_hash`.
 #[derive(Clone)]
 pub struct ApprovalSigner {
     key: SigningKey,
@@ -244,6 +246,7 @@ mod tests {
 
     #[test]
     fn test_vault_domain_separator_matches_canonical_vector() {
+        // Vector from `domains::tests::test_vault_domain_separator` in tplus-core.
         let vault = address!("8800A71ad5201F7F3Cc519A20C6cDf8c29297EA3");
         let expected = B256::from([
             47, 180, 19, 231, 193, 204, 22, 101, 191, 147, 15, 128, 171, 69, 71, 120, 101, 16, 94,

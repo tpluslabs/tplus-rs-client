@@ -1,6 +1,38 @@
+mod wire_codec;
+
 use proc_macro::TokenStream;
 use quote::{quote, ToTokens};
 use syn::parse_macro_input;
+
+/// Derives `musli::Encode` and `musli::Decode` with explicit integer field/variant tags,
+/// `crate = ::messages_common::musli`, and automatic `::messages_common::musli_wire::*` / `bytes`
+/// field adapters selected by field type.
+///
+/// Options: `#[wire_codec(transparent)]`, `#[wire_codec(encode)]`, `#[wire_codec(decode)]`,
+/// `#[wire_codec(crate = path::to::root)]`.
+#[proc_macro_attribute]
+pub fn wire_codec(attr: TokenStream, item: TokenStream) -> TokenStream {
+    wire_codec::expand(
+        attr.into(),
+        item.into(),
+        syn::parse_quote!(::messages_common),
+    )
+    .unwrap_or_else(syn::Error::into_compile_error)
+    .into()
+}
+
+/// Same as [`wire_codec`], defaulting its crate root to `::internal_messages_common` for
+/// re-export by `internal-messages-common`.
+#[proc_macro_attribute]
+pub fn internal_wire_codec(attr: TokenStream, item: TokenStream) -> TokenStream {
+    wire_codec::expand(
+        attr.into(),
+        item.into(),
+        syn::parse_quote!(::internal_messages_common),
+    )
+    .unwrap_or_else(syn::Error::into_compile_error)
+    .into()
+}
 
 const SERDE_CODEC_KEYS: &[&str] = &["with", "serialize_with", "deserialize_with"];
 const SERDE_DEFAULT_KEYS: &[&str] = &["default"];

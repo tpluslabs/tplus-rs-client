@@ -96,6 +96,7 @@ fn build_book_order(status: ViewOrderStatus, finalized_filled_quantity: Decimal)
         tplus_order_id: None,
         removal_reason: None,
         parent_tplus_order_id: None,
+        finalized_avg_fill_price: None,
     }])
 }
 

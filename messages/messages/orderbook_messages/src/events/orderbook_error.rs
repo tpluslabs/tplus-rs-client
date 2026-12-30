@@ -7,6 +7,7 @@ use utoipa::ToSchema;
 ///
 /// A reason this build does not know, added by a newer build, decodes as [`Self::Unknown`]:
 /// add new reasons at the end, so each keeps its index.
+#[messages_common::wire_codec]
 #[derive(
     Clone,
     Debug,
@@ -18,102 +19,146 @@ use utoipa::ToSchema;
 )]
 pub enum OrderFailureReason {
     /// JSON payload could not be parsed.
+    #[musli(name = 0)]
     InvalidJson,
     /// The order ID exceeds the maximum allowed length.
+    #[musli(name = 1)]
     OrderIdTooLong,
     /// An order with this ID already exists in the book. NB: only the ID collides, the existing order may be unrelated.
+    #[musli(name = 2)]
     OrderIdAlreadyExists,
     /// The auth token is missing or does not match the signer.
+    #[musli(name = 3)]
     InvalidAuthToken,
     /// The order was not found in the OMS or orderbook.
+    #[musli(name = 4)]
     OrderNotFound,
     /// Margin requirements not met for this order.
+    #[musli(name = 5)]
     InsufficientMargin,
     /// Insufficient spot inventory to place this order.
+    #[musli(name = 6)]
     InsufficientInventory,
     /// Sub-account inventory not found for the given account index.
+    #[musli(name = 7)]
     InventoryNotFound,
     /// Reduce-only order would increase position, not reduce it.
+    #[musli(name = 8)]
     ReduceOnlyWouldIncrease,
     /// No response received from the orderbook within the deadline.
+    #[musli(name = 9)]
     Timeout,
     /// The order was already cancelled before the orderbook processed it.
+    #[musli(name = 10)]
     AlreadyCancelled,
     /// Market not configured or stopped.
+    #[musli(name = 11)]
     InvalidBookConfiguration,
     /// The order parameters are structurally invalid (e.g. zero quantity, missing required fields).
+    #[musli(name = 12)]
     InvalidOrder,
     /// Parent order validation failed.
+    #[musli(name = 13)]
     InvalidParentOrder,
     /// Attached TP/SL line quantity exceeds remaining executable budget for the parent.
+    #[musli(name = 14)]
     AttachedBracketQuantityExceedsRemaining,
     /// Post-only order would cross the spread.
+    #[musli(name = 15)]
     WouldCross,
     /// The order's expiry timestamp has already passed.
+    #[musli(name = 16)]
     Expired,
     /// An IOC or market order could not be filled (fully or partially, depending on order type).
+    #[musli(name = 17)]
     CouldNotFill,
     /// Market orders cannot be replaced; cancel and re-create instead.
+    #[musli(name = 18)]
     CantReplaceMarketOrder,
     /// The signer of the replace/cancel request does not match the original order's signer.
+    #[musli(name = 19)]
     WrongAuthorization,
     /// An amendment was computed against an authorization revision the order has since moved
     /// off — a replace or another amendment landed first. The sender must re-read and retry.
+    #[musli(name = 20)]
     StaleAuthorizationRevision,
     /// An amendment tried to raise the order's quantity. Amendments may only reduce: raising
     /// increases exposure, and an amend carries no new user signature to authorize it.
+    #[musli(name = 21)]
     AmendWouldIncreaseQuantity,
     /// Cannot replace a trigger order with a non-trigger order, or vice versa.
+    #[musli(name = 22)]
     InvalidTriggerCondition,
     /// Required `book_price_decimals`/`book_quantity_decimals` missing or mismatched.
+    #[musli(name = 23)]
     MissingBookDecimals,
     /// A newer replace has already been applied.
+    #[musli(name = 24)]
     RequestTooOld,
     /// An unexpected internal error occurred.
+    #[musli(name = 25)]
     InternalError,
     /// An unknown error occurred, or a reason this build does not know.
+    #[musli(name = 26, default)]
     Unknown,
     /// No sync book exists for the signer on this market
+    #[musli(name = 27)]
     SyncBookNotFound,
     /// The sync order cannot settle on this market: its base asset is listed, so the market
     /// id names no single token and chain. Applies to sync quotes and sync takers.
+    #[musli(name = 28)]
     InvalidSettlementRequest,
     /// The order type must spend the spot balance (sync takers: spot only).
+    #[musli(name = 29)]
     SpotTradeRequired,
     /// The order type cannot carry a trigger (sync takers take liquidity immediately).
+    #[musli(name = 30)]
     TriggerNotAllowed,
     /// The orderbook is still bootstrapping (waiting for CE snapshot) and cannot process the request yet.
+    #[musli(name = 31)]
     ObNotReady,
     /// The sub-account may not take on risk right now. Reducing risk is still open to it.
+    #[musli(name = 32)]
     RiskIncreaseForbidden,
     /// The user's withdrawals are suspended for a review, so their book is reduce-only as a
     /// whole, and this order would add exposure.
+    #[musli(name = 33)]
     WithdrawalsSuspended,
     /// The margin buy would grow a long position beyond the room left under the asset's
     /// total open interest cap.
+    #[musli(name = 34)]
     TotalOiLongCapReached,
     /// The margin sell would grow a short position beyond the room left under the asset's
     /// total open interest cap.
+    #[musli(name = 35)]
     TotalOiShortCapReached,
     /// The resting order, or the quantity a replace or amend would leave resting, is worth
     /// less than the market's minimum order size in the quote asset.
+    #[musli(name = 36)]
     OrderBelowMinimumSize,
     /// The sub-account already holds the most open orders it may hold in this market.
+    #[musli(name = 37)]
     OpenOrderLimitReached,
     /// The parent order already has the most dormant child orders it may have.
+    #[musli(name = 38)]
     ChildOrderLimitReached,
     /// The margin buy would grow a long position beyond the room left under the asset's
     /// spot OI cap.
+    #[musli(name = 39)]
     SpotOiLongCapReached,
     /// The margin sell would grow a short position beyond the room left under the asset's
     /// spot OI cap.
+    #[musli(name = 40)]
     SpotOiShortCapReached,
     /// The asset's price state is warm-up: only post-only orders are accepted.
+    #[musli(name = 41)]
     MarketWarmingUp,
     /// The asset's price state is Degraded: a margin order must reduce a position, and a
     /// trading account with a liability may only sell spot it holds.
+    #[musli(name = 42)]
     MarketDegraded,
     /// The asset's price state is circuit breaker: no order is accepted in the asset.
+    #[musli(name = 43)]
     MarketCircuitBreaker,
 }
 
@@ -307,48 +352,90 @@ mod tests {
     use super::*;
 
     /// The reasons as they stood before the price state reasons were added.
+    #[messages_common::wire_codec(encode)]
     #[derive(Clone, Copy, Debug, Serialize)]
     enum ReasonBeforePriceStates {
+        #[musli(name = 0)]
         InvalidJson,
+        #[musli(name = 1)]
         OrderIdTooLong,
+        #[musli(name = 2)]
         OrderIdAlreadyExists,
+        #[musli(name = 3)]
         InvalidAuthToken,
+        #[musli(name = 4)]
         OrderNotFound,
+        #[musli(name = 5)]
         InsufficientMargin,
+        #[musli(name = 6)]
         InsufficientInventory,
+        #[musli(name = 7)]
         InventoryNotFound,
+        #[musli(name = 8)]
         ReduceOnlyWouldIncrease,
+        #[musli(name = 9)]
         Timeout,
+        #[musli(name = 10)]
         AlreadyCancelled,
+        #[musli(name = 11)]
         InvalidBookConfiguration,
+        #[musli(name = 12)]
         InvalidOrder,
+        #[musli(name = 13)]
         InvalidParentOrder,
+        #[musli(name = 14)]
         AttachedBracketQuantityExceedsRemaining,
+        #[musli(name = 15)]
         WouldCross,
+        #[musli(name = 16)]
         Expired,
+        #[musli(name = 17)]
         CouldNotFill,
+        #[musli(name = 18)]
         CantReplaceMarketOrder,
+        #[musli(name = 19)]
         WrongAuthorization,
+        #[musli(name = 20)]
         StaleAuthorizationRevision,
+        #[musli(name = 21)]
         AmendWouldIncreaseQuantity,
+        #[musli(name = 22)]
         InvalidTriggerCondition,
+        #[musli(name = 23)]
         MissingBookDecimals,
+        #[musli(name = 24)]
         RequestTooOld,
+        #[musli(name = 25)]
         InternalError,
+        #[musli(name = 26)]
         Unknown,
+        #[musli(name = 27)]
         SyncBookNotFound,
+        #[musli(name = 28)]
         InvalidSettlementRequest,
+        #[musli(name = 29)]
         SpotTradeRequired,
+        #[musli(name = 30)]
         TriggerNotAllowed,
+        #[musli(name = 31)]
         ObNotReady,
+        #[musli(name = 32)]
         RiskIncreaseForbidden,
+        #[musli(name = 33)]
         WithdrawalsSuspended,
+        #[musli(name = 34)]
         TotalOiLongCapReached,
+        #[musli(name = 35)]
         TotalOiShortCapReached,
+        #[musli(name = 36)]
         OrderBelowMinimumSize,
+        #[musli(name = 37)]
         OpenOrderLimitReached,
+        #[musli(name = 38)]
         ChildOrderLimitReached,
+        #[musli(name = 39)]
         SpotOiLongCapReached,
+        #[musli(name = 40)]
         SpotOiShortCapReached,
     }
 
@@ -375,8 +462,9 @@ mod tests {
             let json = serde_json::to_string(&reason).expect("encode");
             let decoded: OrderFailureReason = serde_json::from_str(&json).expect("decode");
             assert_eq!(decoded, reason, "json {json}");
-            let bytes = bitcode::serialize(&reason).expect("encode");
-            let decoded: OrderFailureReason = bitcode::deserialize(&bytes).expect("decode");
+            let bytes = messages_common::musli_wire::to_vec(&reason).expect("encode");
+            let decoded: OrderFailureReason =
+                messages_common::musli_wire::from_slice(&bytes).expect("decode");
             assert_eq!(decoded, reason);
             let bytes = bincode::serialize(&reason).expect("encode");
             let decoded: OrderFailureReason = bincode::deserialize(&bytes).expect("decode");
@@ -399,18 +487,31 @@ mod tests {
     }
 
     #[test]
-    fn a_reason_this_build_does_not_know_decodes_as_unknown_in_bitcode() {
-        for index in [NEXT_REASON, NEXT_REASON + 1, 255] {
-            let newer = ReasonFromNewerBuild {
-                index,
-                name: "SomeReasonAddedLater",
-            };
-            let bytes = bitcode::serialize(&newer).expect("encode");
-            let decoded: OrderFailureReason = bitcode::deserialize(&bytes).expect("decode");
-            assert_eq!(decoded, OrderFailureReason::Unknown, "index {index}");
+    fn a_reason_this_build_does_not_know_decodes_as_unknown_in_musli() {
+        #[messages_common::wire_codec(encode)]
+        enum FutureReasons {
+            #[musli(name = 44)]
+            Next,
+            #[musli(name = 45)]
+            NextPlusOne,
+            #[musli(name = 255)]
+            FarFuture,
         }
-        let bytes = bitcode::serialize(&OrderFailureReason::WouldCross).expect("encode");
-        let decoded: OrderFailureReason = bitcode::deserialize(&bytes).expect("decode");
+        assert_eq!(NEXT_REASON, 44);
+        for newer in [
+            FutureReasons::Next,
+            FutureReasons::NextPlusOne,
+            FutureReasons::FarFuture,
+        ] {
+            let bytes = messages_common::musli_wire::to_vec(&newer).expect("encode");
+            let decoded: OrderFailureReason =
+                messages_common::musli_wire::from_slice(&bytes).expect("decode");
+            assert_eq!(decoded, OrderFailureReason::Unknown);
+        }
+        let bytes =
+            messages_common::musli_wire::to_vec(&OrderFailureReason::WouldCross).expect("encode");
+        let decoded: OrderFailureReason =
+            messages_common::musli_wire::from_slice(&bytes).expect("decode");
         assert_eq!(decoded, OrderFailureReason::WouldCross);
     }
 
@@ -461,8 +562,9 @@ mod tests {
             SpotOiShortCapReached,
         ];
         for old in before {
-            let bytes = bitcode::serialize(&old).expect("encode");
-            let decoded: OrderFailureReason = bitcode::deserialize(&bytes).expect("decode");
+            let bytes = messages_common::musli_wire::to_vec(&old).expect("encode");
+            let decoded: OrderFailureReason =
+                messages_common::musli_wire::from_slice(&bytes).expect("decode");
             assert_eq!(format!("{decoded:?}"), format!("{old:?}"));
         }
     }

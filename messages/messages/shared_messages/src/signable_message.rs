@@ -3,13 +3,18 @@ use serde_repr::{Deserialize_repr, Serialize_repr};
 pub const PROTOCOL_VERSION: TplusProtocolVersion = TplusProtocolVersion::InitialVersion;
 
 #[repr(u8)]
+#[messages_common::wire_codec]
 #[derive(Debug, Deserialize_repr, Serialize_repr, Clone, Ord, PartialOrd, Eq, PartialEq)]
 pub enum TplusProtocolVersion {
+    #[musli(name = 0)]
     Unknown = 0,
+    #[musli(name = 1)]
     InitialVersion = 1,
     /// Settlement requests: drops the `mm_pubkey` field from the signed payload.
+    #[musli(name = 2)]
     Version2 = 2,
     /// Settlement requests: signs the `max_fee` bound, `null` when the request sets none.
+    #[musli(name = 3)]
     Version3 = 3,
 }
 

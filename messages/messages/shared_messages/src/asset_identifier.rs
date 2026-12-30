@@ -7,12 +7,17 @@ use std::fmt::Display;
 use std::hash::{Hash, Hasher};
 use std::str::FromStr;
 
+#[messages_common::wire_codec]
 #[derive(Debug, Copy, Clone, Ord, Eq, PartialEq, PartialOrd)]
 pub enum AssetIdentifier {
+    #[musli(name = 0)]
     Index(u64),
+    #[musli(name = 1)]
     Address(AssetAddress),
 }
 
+// Tag bytes written first by the `Hash` impl below; `AssetIdentifierHasher`
+// dispatches on them, so the two must stay in sync.
 const INDEX_HASH_TAG: u8 = 0;
 const ADDRESS_HASH_TAG: u8 = 1;
 

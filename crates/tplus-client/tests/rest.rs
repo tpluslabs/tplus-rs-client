@@ -2,6 +2,8 @@
 //! `wiremock` mock OMS. Exercises request shaping (method, path, headers, body)
 //! and response parsing without a live server.
 
+#![allow(clippy::disallowed_methods)]
+
 mod support;
 
 use alloy_primitives::{U256, address};
@@ -161,6 +163,16 @@ async fn test_get_user_trades_uses_market_data_token() {
 
     let mut mds = TplusWsClient::plain_http(Url::parse(&server.uri()).unwrap());
     mds.authenticate(&user).await.unwrap();
+    let requests = server.received_requests().await.unwrap();
+    let auth: AuthRequest = requests
+        .iter()
+        .find(|r| r.url.path() == "/auth")
+        .unwrap()
+        .body_json()
+        .unwrap();
+    auth.user_id
+        .verify(b"mds.login.v1:mds-nonce", &auth.signature)
+        .unwrap();
     assert!(
         mds.get_user_trades(&user_id, None, UserTradesQuery::default(), None, &user)
             .await
@@ -387,7 +399,7 @@ async fn test_get_protocol_values_parses_the_snapshot() {
         },
         "netting_offset_usage": {"1": "12"},
         "risk_parameters": {},
-        "reward_fee_divisor": 1000000,
+        "deficit_value_divisor": 1000000,
         "reward_haircut_scale": 1000000,
         "rebalancing_fee_account": null
     });
@@ -1523,10 +1535,27 @@ async fn test_init_withdrawal_posts_signed_request() {
     oms.answer_once(mock, 200, serde_json::json!({"success": true}))
         .await;
 
-    oms.client
+    let nonce = oms
+        .client
         .init_withdrawal(&request, &oms.user)
         .await
         .unwrap();
+    assert_eq!(nonce, None);
+}
+
+/// The reply names the nonce the clearing engine resolved for a request that omitted it.
+#[tokio::test]
+async fn test_init_withdrawal_returns_the_assigned_nonce() {
+    let oms = MockOms::start().await;
+    let body = serde_json::json!({ "success": true, "nonce": 5 });
+    oms.answer("POST", "/withdrawal/init", 200, body).await;
+
+    let nonce = oms
+        .client
+        .init_withdrawal(&signed_withdrawal(&oms.user, None), &oms.user)
+        .await
+        .unwrap();
+    assert_eq!(nonce, Some(5));
 }
 
 /// A 200 carrying `success: false` is a failure, and the reason must surface.
@@ -1542,6 +1571,31 @@ async fn test_init_withdrawal_surfaces_failure_details() {
         .await
         .unwrap_err();
     assert!(err.to_string().contains("nonce mismatch"));
+}
+
+/// The withdrawal may exist, so such a reply is neither a success nor a refusal.
+#[tokio::test]
+async fn test_init_withdrawal_refuses_a_reply_it_cannot_read() {
+    for body in [
+        serde_json::json!({}),
+        serde_json::json!([]),
+        serde_json::json!({ "nonce": 5 }),
+        serde_json::json!({ "success": 1, "nonce": 5 }),
+        serde_json::json!({ "success": true, "nonce": true }),
+        serde_json::json!({ "success": true, "nonce": 4.0 }),
+        serde_json::json!({ "success": true, "nonce": -1 }),
+    ] {
+        let oms = MockOms::start().await;
+        oms.answer("POST", "/withdrawal/init", 200, body.clone())
+            .await;
+
+        let err = oms
+            .client
+            .init_withdrawal(&signed_withdrawal(&oms.user, None), &oms.user)
+            .await
+            .unwrap_err();
+        assert!(err.to_string().contains("outcome unknown"), "{body}: {err}");
+    }
 }
 
 #[tokio::test]
@@ -1757,6 +1811,76 @@ async fn test_init_settlement_returns_approval() {
     assert_eq!(got.inner.nonce, 4);
     assert_eq!(got.inner.signature, vec![0xab, 0xcd]);
     assert_eq!(got.amount_in, U256::from(3_000_000u64));
+}
+
+#[tokio::test]
+async fn price_history_keeps_the_stale_index_and_absent_mark_together() {
+    let mds = MockOms::start_unauthenticated().await;
+    let route = match_route("GET", "/prices/7/history")
+        .and(query_param("interval", "1M"))
+        .and(query_param("start_timestamp_ns", "0"))
+        .and(query_param("end_timestamp_ns", "6000000000000000"))
+        .and(query_param("limit", "1"));
+    mds.answer_once(
+        route,
+        200,
+        serde_json::json!({
+            "items": [{"asset_id":"7","mark_price":null,"index_price":"0.000000000000000001",
+            "timestamp_ns":2678400000000001u64,"price_state":"circuit_breaker"}],
+            "has_next_page":true, "next_end_timestamp_ns":2678400000000000u64
+        }),
+    )
+    .await;
+    let result = mds
+        .client
+        .get_price_history(
+            AssetIdentifier::Index(7),
+            tplus_client::PriceHistoryQuery {
+                interval: Some(Interval::Month1),
+                start_timestamp_ns: Some(0),
+                end_timestamp_ns: Some(6000000000000000),
+                limit: Some(1),
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(result.next_end_timestamp_ns, Some(2678400000000000));
+    assert_eq!(result.items[0].index_price, Some(Decimal::new(1, 18)));
+    assert_eq!(result.items[0].mark_price, None);
+    assert_eq!(
+        result.items[0].price_state,
+        orderbook_messages::ticker::TickerPriceState::CircuitBreaker
+    );
+}
+
+#[tokio::test]
+async fn open_interest_history_preserves_side_precision_and_page_metadata() {
+    let mds = MockOms::start_unauthenticated().await;
+    let route = match_route("GET", "/openinterest/7/history")
+        .and(query_param("start_timestamp_ns", "0"))
+        .and(query_param("end_timestamp_ns", "120000000000"))
+        .and(query_param("limit", "1"));
+    mds.answer_once(route, 200, serde_json::json!({
+        "items": [{"asset_id":"7","long":"0.000000000000000001","short":"0","timestamp_ns":60000000001u64}],
+        "has_next_page":true, "next_end_timestamp_ns":60_000_000_000u64
+    })).await;
+    let result = mds
+        .client
+        .get_open_interest_history(
+            AssetIdentifier::Index(7),
+            tplus_client::OpenInterestHistoryQuery {
+                start_timestamp_ns: Some(0),
+                end_timestamp_ns: Some(120_000_000_000),
+                limit: Some(1),
+            },
+        )
+        .await
+        .unwrap();
+    assert!(result.has_next_page);
+    assert_eq!(result.next_end_timestamp_ns, Some(60_000_000_000));
+    assert_eq!(result.items[0].long, Some(Decimal::new(1, 18)));
+    assert_eq!(result.items[0].short, Some(Decimal::ZERO));
+    assert_eq!(result.items[0].timestamp_ns, Some(60_000_000_001));
 }
 
 #[tokio::test]
@@ -2457,10 +2581,11 @@ async fn test_delegated_user_authenticates_and_trades_as_the_additional_signer()
         .body_json()
         .unwrap();
     assert_eq!(auth.user_id, account.inner);
+    let login_msg = format!("oms.login.v1:{}", auth.nonce);
     assert_cosigned_by_additional_signer_only(
         &auth.signature,
         &auth.additional_signers,
-        auth.nonce.as_bytes(),
+        login_msg.as_bytes(),
         &account,
         &signer,
     );
@@ -2510,7 +2635,9 @@ async fn test_evm_wallet_authenticates_and_trades_as_the_additional_signer() {
     assert_eq!(auth.user_id, account);
     assert_eq!(
         (auth.signature, auth.additional_signers),
-        wallet.signing_parts(auth.nonce.as_bytes()).unwrap()
+        wallet
+            .signing_parts(format!("oms.login.v1:{}", auth.nonce).as_bytes())
+            .unwrap()
     );
     let create: CreateOrderRequest = sent("/orders/create").body_json().unwrap();
     assert_eq!(
@@ -2600,10 +2727,11 @@ async fn build_authed_client_with_ce_nonce(server: &MockServer, user: &User) -> 
 
 #[tokio::test]
 async fn test_add_multisig_signer_signs_max_multisig_permission_level_only_when_given() {
-    for max_multisig_permission_level in [
-        None,
-        Some(MultisigPermissionLevel::Low),
-        Some(MultisigPermissionLevel::High),
+    for (max_multisig_permission_level, level_name) in [
+        (None, None),
+        (Some(MultisigPermissionLevel::ReadOnly), Some("read_only")),
+        (Some(MultisigPermissionLevel::Low), Some("low")),
+        (Some(MultisigPermissionLevel::High), Some("high")),
     ] {
         let server = MockServer::start().await;
         let user = User::random();
@@ -2649,16 +2777,10 @@ async fn test_add_multisig_signer_signs_max_multisig_permission_level_only_when_
             request.inner.max_multisig_permission_level,
             max_multisig_permission_level
         );
-        match max_multisig_permission_level {
+        match level_name {
             None => assert!(!body.contains("max_multisig_permission_level"), "{body}"),
-            Some(MultisigPermissionLevel::Low) => {
-                assert!(
-                    body.contains(r#""max_multisig_permission_level":"low""#),
-                    "{body}"
-                )
-            }
-            Some(_) => assert!(
-                body.contains(r#""max_multisig_permission_level":"high""#),
+            Some(name) => assert!(
+                body.contains(&format!(r#""max_multisig_permission_level":"{name}""#)),
                 "{body}"
             ),
         }

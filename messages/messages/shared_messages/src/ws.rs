@@ -48,8 +48,9 @@ pub struct WsEnvelope {
     /// `welcome`, `event`, `ack` or `error`.
     #[schema(example = "event")]
     pub r#type: String,
-    /// The stream's channel, such as `orders`; null on an in-band refusal and on the `/control`
-    /// welcome.
+    /// The stream's channel, such as `orders`; on `/sync/pending-fills` the event's kind,
+    /// `sync-settlement-approved` or `sync-fill-failed`; null on an in-band refusal and on the
+    /// `/control` welcome.
     #[schema(example = "orders")]
     pub channel: Option<String>,
     /// The `request_id` of the `/control` request this frame answers; null otherwise.

@@ -23,15 +23,19 @@ use utoipa::ToSchema;
 /// - Exact for isolated-asset
 /// - Estimate for cross-asset (exact liquidation price depends on shape of market move)
 #[messages_common::response_schema_fields]
+#[messages_common::wire_codec]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
 pub struct LiquidationPriceEstimate {
     /// Average price
+    #[musli(name = 0)]
     #[schema(value_type = String, example = "125.3")]
     pub average_price: Decimal,
     /// Min price
+    #[musli(name = 1)]
     #[schema(value_type = String, example = "115.9")]
     pub min_price: Decimal,
     /// Max price
+    #[musli(name = 2)]
     #[schema(value_type = String, example = "134.2")]
     pub max_price: Decimal,
 }
@@ -39,54 +43,74 @@ pub struct LiquidationPriceEstimate {
 /// Aggregated per-asset netting picture across the scanned at-risk accounts.
 /// Quantities are sums; the rates are the table's, identical for every account.
 #[messages_common::response_schema_fields]
+#[messages_common::wire_codec]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
 pub struct AtRiskNetting {
     /// Summed pre-netting long quantity: residual plus offset.
+    #[musli(name = 0)]
     #[schema(value_type = String, example = "1.0")]
     pub gross_long: Decimal,
     /// Summed pre-netting short quantity.
+    #[musli(name = 1)]
     #[schema(value_type = String, example = "1.0")]
     pub gross_short: Decimal,
     /// Summed long quantity the offsets consumed.
+    #[musli(name = 2)]
     #[schema(value_type = String, example = "0.95")]
     pub offset_long: Decimal,
     /// Summed short quantity the offsets consumed.
+    #[musli(name = 3)]
     #[schema(value_type = String, example = "0.95")]
     pub offset_short: Decimal,
     /// Summed long quantity the offsets left behind -- what liquidation would
     /// actually trade, and what the price estimates are computed on.
+    #[musli(name = 4)]
     #[schema(value_type = String, example = "0.05")]
     pub residual_long: Decimal,
     /// Summed short quantity the offsets left behind.
+    #[musli(name = 5)]
     #[schema(value_type = String, example = "0.05")]
     pub residual_short: Decimal,
     /// Summed closeout charged on the consumed legs, in quote value.
+    #[musli(name = 6)]
     #[schema(value_type = String, example = "7.6")]
     pub closeout: Decimal,
     /// The native row's residual `r` in effect (ppm), `null` without a row.
+    #[musli(name = 7, default, skip_encoding_if = Option::is_none)]
     pub residual_ppm: Option<u32>,
     /// The native row's closeout cost `c` in effect (ppm).
+    #[musli(name = 8, default, skip_encoding_if = Option::is_none)]
     pub cost_ppm: Option<u32>,
     /// At-risk accounts holding this asset that carry an open margin call.
+    #[musli(name = 9)]
     pub margin_called_accounts: u32,
 }
 
 #[messages_common::response_schema_fields]
+#[messages_common::wire_codec]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
 pub struct AtRiskOfLiquidation {
     /// At risk asset
+    #[musli(name = 0)]
     pub asset_identifier: AssetIdentifier,
     /// Short quantity (to be bought back in case of liquidation)
+    #[musli(name = 1)]
     #[schema(value_type = String, example = "21000")]
     pub short_quantity: Decimal,
     /// Long quantity (to be sold in case of liquidation)
+    #[musli(name = 2)]
     #[schema(value_type = String, example = "40000")]
     pub long_quantity: Decimal,
     /// Short liquidation price estimate
+    #[musli(name = 3)]
     pub estimated_short_liquidation_price: LiquidationPriceEstimate,
     /// Long liquidation price estimate
+    #[musli(name = 4)]
     pub estimated_long_liquidation_price: LiquidationPriceEstimate,
     /// Per-asset netting picture; `None` when nothing on the asset nets.
+    /// NB: no `skip_serializing_if` -- the overlay codec (bitcode) needs a
+    /// stable field shape and panics when a field comes and goes.
+    #[musli(name = 5, default, skip_encoding_if = Option::is_none)]
     #[serde(default)]
     pub netting: Option<AtRiskNetting>,
 }
@@ -141,7 +165,10 @@ mod tests {
     }
 
     /// `netting` post-dates the first version of this payload, so a body
-    /// without it must still decode. It serializes back as `null`.
+    /// without it must still decode (`#[serde(default)]`). It does not
+    /// re-serialize to the same JSON: the field carries no
+    /// `skip_serializing_if`, deliberately, because the overlay's bitcode
+    /// codec needs a stable field shape — so `None` goes back out as `null`.
     #[test]
     fn at_risk_without_netting_still_decodes() {
         let fixture = json!({

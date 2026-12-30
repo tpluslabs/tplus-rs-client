@@ -1,6 +1,9 @@
 //! Public response models for `GET /inventory/user/{user_id}`.
 //!
-//! Balances are decimal strings.
+//! The OMS deliberately serves human-readable, string-encoded decimal
+//! balances rather than its internal fixed-point
+//! [`orderbook_messages::UserInventory`] state. These types are also consumed
+//! by the OMS producer so the public response has one source of truth.
 
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
