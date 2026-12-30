@@ -437,7 +437,7 @@ impl From<OrderEventJson> for OrderEvent {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use orderbook_messages::actions::{TradeTarget, UserOrder};
+    use orderbook_messages::actions::{CreateOrderRequest, TradeTarget, UserOrder};
     use orderbook_messages::events::OrderRemovalReason;
     use orderbook_messages::order_side::OrderSide;
     use orderbook_messages::order_type::OrderType;
@@ -461,8 +461,8 @@ mod tests {
     }
 
     fn created_order() -> Order {
-        Order {
-            user_order: UserOrder {
+        CreateOrderRequest {
+            order: UserOrder {
                 signer: Default::default(),
                 order_id: order_id("created-order"),
                 base_asset: AssetIdentifier::Index(7),
@@ -482,17 +482,11 @@ mod tests {
                 protocol_version: PROTOCOL_VERSION,
             },
             signature: vec![1, 2, 3],
-            book_timestamp_ns: 103,
-            limit_overrides: None,
-            limit_overrides_signature: None,
-            limit_overrides_additional_signers: Vec::new(),
-            limit_overrides_book_timestamp_ns: None,
-            amend_overrides: None,
-            trigger_touched: None,
-            is_liquidation: false,
-            is_auto_deleverage: false,
+            post_sign_timestamp: 101,
+            receive_timestamp_ns: Some(102),
             additional_signers: Vec::new(),
         }
+        .to_order(103, false)
     }
 
     fn assert_accessors_and_roundtrip(

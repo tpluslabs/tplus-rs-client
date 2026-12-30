@@ -9,7 +9,7 @@ uninlined_format_args = "allow"
 [dependencies]
 orderbook-messages = { workspace = true }
 shared-messages = { workspace = true }
-messages-common = { workspace = true }
+messages-common = { workspace = true, features = ["rust-decimal"] }
 serde = { workspace = true, features = ["derive"] }
 rust_decimal = { workspace = true, features = [
   "serde-bincode",

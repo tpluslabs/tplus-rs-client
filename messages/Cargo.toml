@@ -34,7 +34,7 @@ url = "2.5.7"
 thiserror = "2.0.12"
 rand = "0.9.0"
 tracing = "0.1.41"
-bitcode = "0.6.6"
+musli = { version = "0.2.1", features = ["wire"] }
 zstd = "0.13.3"
 ruint = { version = "=1.17.0", features = ["serde"] }
 blake2 = "0.10.6"

@@ -1,7 +1,8 @@
 //! Signing for OMS user-requests (settlement, withdrawal, transfers, add-signer).
 //!
 //! The user's [`AccountSigner`] signs the inner struct as compact JSON.
-//! An additional signer (see [`crate::signer`]) leaves the master `signature` empty and its
+//! Mirrors `matching::ValidateSignature::signing_payload` in tplus-core. An
+//! additional signer (see [`crate::signer`]) leaves the master `signature` empty and its
 //! co-signature rides in `additional_signers`.
 
 use crate::signer::{AccountSigner, sign_payload};

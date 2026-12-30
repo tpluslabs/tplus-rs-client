@@ -253,6 +253,47 @@ mod tests {
     }
 
     #[test]
+    fn user_events_distinguish_offsetting_flows_from_a_legacy_zero() {
+        use rust_decimal::Decimal;
+        let mut payment = json!({
+            "funding_amount":"0", "borrow_interest_amount":"0", "quote_borrow_interest_amount":"0",
+            "funding_rate":"0", "borrow_rate":"0", "quote_borrow_rate":"0.05"
+        });
+        for present in [false, true] {
+            if present {
+                payment["gross"] = json!({
+                    "borrow_interest_paid":"0", "borrow_interest_received":"0",
+                    "quote_borrow_interest_paid":"350", "quote_borrow_interest_received":"350"
+                });
+            }
+            let message = StreamMessage::from(frame(
+                "event",
+                "user-events",
+                None,
+                json!({
+                    "InterestEpochOccurred": {
+                        "user":"11".repeat(32), "timestamp_ns":7, "payments":{"7":{"1":payment}}
+                    }
+                }),
+            ));
+            let StreamMessage::Event(StreamEvent::UserActivity(
+                UserActivityEvent::InterestEpochOccurred(epoch),
+            )) = message
+            else {
+                panic!("{message:?}")
+            };
+            let receipt = epoch.payments[&7].values().next().unwrap();
+            assert_eq!(receipt.quote_borrow_interest_amount, Decimal::ZERO);
+            assert_eq!(receipt.gross.is_some(), present);
+            if let Some(gross) = &receipt.gross {
+                assert_eq!(gross.protocol_funding_credit, Decimal::ZERO);
+                assert_eq!(gross.quote_borrow_interest_paid, Decimal::from(350));
+                assert_eq!(gross.quote_borrow_interest_received, Decimal::from(350));
+            }
+        }
+    }
+
+    #[test]
     fn a_channel_event_decodes_into_its_channel_payload() {
         let failure = orderbook_messages::events::SyncFillFailure {
             asset: orderbook_messages::AssetIdentifier::Index(7),
@@ -303,7 +344,7 @@ mod tests {
                 "tokens": {},
                 "netting_offset_usage": {},
                 "risk_parameters": {},
-                "reward_fee_divisor": 1000000,
+                "deficit_value_divisor": 1000000,
                 "reward_haircut_scale": 1000000,
                 "rebalancing_fee_account": null
             }),

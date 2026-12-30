@@ -1,5 +1,4 @@
 use crate::account_index::TradingAccountIndex;
-use crate::asset_index::AssetIdentifier;
 use crate::books_config::MAX_TRADING_FEES_RATE_PPM_BOUND;
 use crate::multisig::AdditionalSigner;
 use crate::order_side::OrderSide;
@@ -8,45 +7,60 @@ use crate::order_type::OrderType;
 use crate::time_in_force::TimeInForce;
 use crate::user::UserPublicKey;
 use crate::user_order_id::UserOrderId;
+use crate::{actions::Order, asset_index::AssetIdentifier};
 use serde::{Deserialize, Serialize};
 use shared_messages::{encode_signable, SignableMessage, TplusProtocolVersion, PROTOCOL_VERSION};
 use utoipa::ToSchema;
 
 /// User-provided information for an order
+#[messages_common::wire_codec]
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, ToSchema)]
 pub struct UserOrder {
     /// Public-key used to sign this order
+    #[musli(name = 0)]
     pub signer: UserPublicKey,
     /// User-defined (presumably unique) identifier for this order
+    #[musli(name = 1)]
     #[schema(value_type = String, example = "rt6G7V8gRAG4p7lfidkeUw==")]
     pub order_id: UserOrderId,
     /// Asset being traded
+    #[musli(name = 2)]
     #[schema(example = "200", value_type = String)]
     pub base_asset: AssetIdentifier,
     /// Decimal precision of prices in the order book for this asset
+    #[musli(name = 3)]
     #[schema(example = 2)]
     pub book_price_decimals: i8,
     /// Decimal precision of quantities in the order book for this asset
+    #[musli(name = 4)]
     #[schema(example = 4)]
     pub book_quantity_decimals: i8,
     /// Type of this order (i.e., limit or market)
+    #[musli(name = 5)]
     pub details: OrderType,
     /// Which side of the market that this order is on
+    #[musli(name = 6)]
     pub side: OrderSide,
     /// Criteria to enable the order
+    #[musli(name = 7, default, skip_encoding_if = Option::is_none)]
     #[schema(required)]
     pub trigger: Option<OrderTrigger>,
     /// Timestamp, in nanoseconds, when this order was created
+    #[musli(name = 8)]
     #[schema(example = 1750146943779456128u64)]
     pub creation_timestamp_ns: u64,
     /// Specify subaccount and trade type (spot or margin) for this order
+    #[musli(name = 9)]
     pub target: TradeTarget,
     /// Set to true if the order should be rejected if it would increase position or flip position side
+    #[musli(name = 10)]
     pub reduce_only: bool,
     /// Maximal trading fees rate for the execution of the order.
     /// This is expressed as 100th of bps (divided by 1 000 000)
+    #[musli(name = 11)]
     pub max_trading_fees_rate: u64,
     /// Used for backward compatibility
+    #[musli(name = 12)]
     pub protocol_version: TplusProtocolVersion,
 }
 
@@ -62,11 +76,14 @@ impl UserOrder {
     }
 }
 
+#[messages_common::wire_codec]
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, ToSchema, PartialOrd, Ord)]
 pub struct TradeTarget {
     /// Trading account to trade from. Account zero is the Funding account and cannot trade.
+    #[musli(name = 0)]
     pub account: TradingAccountIndex,
     /// Identifies whether to spend on the spot balance or margin balances.
+    #[musli(name = 1)]
     pub is_spot: bool,
 }
 
@@ -107,18 +124,45 @@ impl SignableMessage for UserOrder {
     }
 }
 
+#[messages_common::wire_codec]
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, ToSchema)]
 pub struct CreateOrderRequest {
+    #[musli(name = 0)]
     pub order: UserOrder,
+    #[musli(name = 1)]
     pub signature: Vec<u8>,
     /// Client-set timestamp (nanoseconds since Unix epoch) of when the order was signed.
+    #[musli(name = 2)]
     #[schema(example = 1750146943779456128u64)]
     pub post_sign_timestamp: u64,
     /// Timestamp (nanoseconds since Unix epoch) of order reception by the OMS. Set by the server.
+    #[musli(name = 3, default, skip_encoding_if = Option::is_none)]
     #[serde(default)]
     pub receive_timestamp_ns: Option<u64>,
+    #[musli(name = 4, default)]
     #[serde(default)]
     pub additional_signers: Vec<AdditionalSigner>,
+}
+
+impl CreateOrderRequest {
+    pub fn to_order(self, timestamp_ns: u64, is_liquidation: bool) -> Order {
+        let trigger_touched = self.order.trigger.as_ref().map(|_| false);
+
+        Order {
+            user_order: self.order,
+            signature: self.signature,
+            book_timestamp_ns: timestamp_ns,
+            limit_overrides: None,
+            limit_overrides_signature: None,
+            limit_overrides_additional_signers: Vec::new(),
+            limit_overrides_book_timestamp_ns: None,
+            amend_overrides: None,
+            trigger_touched,
+            is_liquidation,
+            is_auto_deleverage: false,
+            additional_signers: self.additional_signers,
+        }
+    }
 }
 
 impl UserOrder {
@@ -263,5 +307,26 @@ mod tests {
         assert!(limit.is_post_only());
         assert!(!limit.is_sync_order());
         assert!(!limit.is_sync_quote());
+    }
+
+    #[test]
+    fn to_order_never_flags_auto_deleverage() {
+        // Security invariant: user-submitted orders must NEVER be auto-deleverage
+        // orders. ADL orders skip signature verification and the active-orderbook
+        // filter, so `to_order` must hardcode `is_auto_deleverage = false`
+        // regardless of the `is_liquidation` argument. Guards against a refactor
+        // silently flipping this default.
+        let request = CreateOrderRequest {
+            order: sync_taker_order(),
+            signature: vec![],
+            post_sign_timestamp: 0,
+            receive_timestamp_ns: None,
+            additional_signers: vec![],
+        };
+        assert!(!request.clone().to_order(0, false).is_auto_deleverage);
+        assert!(
+            !request.to_order(0, true).is_auto_deleverage,
+            "to_order must not set is_auto_deleverage even for liquidation orders"
+        );
     }
 }

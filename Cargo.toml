@@ -11,7 +11,7 @@ members = [
 uninlined_format_args = "allow"
 
 [workspace.dependencies]
-# Workspace crates
+# Internal crates
 tplus-client = { path = "crates/tplus-client" }
 tplus-evm = { path = "crates/tplus-evm" }
 tplus-client-managers = { path = "crates/tplus-client-managers" }
@@ -71,7 +71,8 @@ async-trait = "0.1"
 futures-util = "0.3"
 wiremock = "0.6"
 
-# Vendored T+ wire types
+# T+ wire types. Public releases use vendored paths. In tplus-services, keep
+# URL + rev byte-identical to the rev tplus-core pins so their types unify.
 messages-common = { path = "messages/messages/common" }
 oms-messages = { path = "messages/messages/oms_messages" }
 chain-messages = { path = "messages/messages/chain_messages" }

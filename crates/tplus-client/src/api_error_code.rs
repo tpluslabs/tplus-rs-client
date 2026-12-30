@@ -137,6 +137,8 @@ pub enum ApiErrorCode {
     TokenExpired,
     /// The bearer token was evicted by the per-user token cap; authenticate again.
     TokenEvicted,
+    /// A key that signed the login was removed or lowered; authenticate again.
+    TokenRevoked,
     NonceExpired,
     NonceNotFound,
     InvalidNonce,
@@ -155,12 +157,12 @@ pub enum ApiErrorCode {
     // -- Upstream / infrastructure --
     /// OMS rejected the request before side effects while its load-shedding circuit was open.
     ServerBusy,
-    /// The service is starting up. Retry when it is ready.
+    /// OMS is still bootstrapping from CE/peers and accepts no work yet.
     WarmingUp,
     /// The WebSocket client fell behind its stream and is disconnected; re-fetch REST state and reconnect.
     ResyncRequired,
     Timeout,
-    /// The request timed out and may have taken effect (check its state before
+    /// Overlay round-trip timed out; CE may still have applied the request (check its state before
     /// retrying, e.g. `GET /withdrawal/status/{user_id}` or `GET /account/transfer/queue/{user_id}`).
     TimeoutUnknownState,
     CeCommunicationError,
@@ -169,7 +171,7 @@ pub enum ApiErrorCode {
     OrdersNotCancelled,
     RiskParamsUnavailable,
     FundingRateUnavailable,
-    /// CE asset registry snapshot not received yet.
+    /// CE asset registry snapshot not received yet (no overlay snapshot / gossip).
     AssetConfigUnavailable,
     /// CE netting table not received yet. Distinct from a synced-but-empty
     /// table, which is a valid configuration (no offsetting) and returns 200.
@@ -177,9 +179,9 @@ pub enum ApiErrorCode {
     /// CE venue fade table not received yet. Distinct from a synced-but-empty
     /// table, which puts every venue on the default curve and returns 200.
     VenueFadeParametersUnavailable,
-    /// CE representation-rate state not received yet.
+    /// CE representation-rate state not received yet (no overlay snapshot).
     RepresentationRatesUnavailable,
-    /// CE rebalancing backing not received yet.
+    /// CE rebalancing backing not received yet (no overlay snapshot).
     RebalancingBackingUnavailable,
     /// The public protocol observation is unavailable or expired.
     ProtocolValuesUnavailable,
@@ -284,6 +286,7 @@ impl ApiErrorCode {
             Self::Unauthorized
             | Self::TokenExpired
             | Self::TokenEvicted
+            | Self::TokenRevoked
             | Self::InvalidSignature
             | Self::SignerNotAuthorized
             | Self::SignerExpired

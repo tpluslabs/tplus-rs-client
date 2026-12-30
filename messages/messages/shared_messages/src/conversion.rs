@@ -8,29 +8,36 @@ use utoipa::ToSchema;
 /// What a leg's canonical amount became under the rate its approval was signed at.
 #[messages_common::user_facing_u256_fields]
 #[messages_common::response_schema_fields]
+#[messages_common::wire_codec]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 pub struct ConversionInfo {
     /// Canonical units per representation unit the approval was signed at, scaled by 1e18.
+    #[musli(name = 0)]
     #[schema(value_type = String, example = "800000000000000000")]
     pub canonical_per_representation: U256,
 
     /// Digest of the rate state the clearing engine resolved against.
+    #[musli(name = 1)]
     #[schema(value_type = String)]
     pub state_id: B256,
 
     /// Amount debited from the ledger, in 1e18 canonical units.
+    #[musli(name = 2)]
     #[schema(value_type = String, example = "1010000000000000000")]
     pub canonical_amount: U256,
 
     /// Representation units the canonical amount bought before the token's decimals,
     /// scaled by 1e18.
+    #[musli(name = 3)]
     #[schema(value_type = String, example = "1262500000000000000")]
     pub representation_amount: RepresentationAmount,
 
     /// Integer the chain transfers, in the token's own decimals.
+    #[musli(name = 4)]
     pub chain_amount: ChainAmount,
 
     /// Representation units the token's decimals truncated away, scaled by 1e18.
+    #[musli(name = 5)]
     #[schema(value_type = String, example = "2500000000000000")]
     pub representation_remainder: RepresentationAmount,
 }

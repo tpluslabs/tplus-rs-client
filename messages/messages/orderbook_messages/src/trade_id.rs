@@ -1,6 +1,7 @@
 use derive_more::Display;
 use serde::{Deserialize, Serialize};
 
+#[messages_common::wire_codec(transparent)]
 #[derive(
     Clone, Copy, Display, Debug, Hash, Serialize, Deserialize, PartialEq, Eq, Ord, PartialOrd,
 )]

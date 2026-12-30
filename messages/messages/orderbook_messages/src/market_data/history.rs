@@ -41,8 +41,18 @@ pub struct HistoricalUserOrder {
     pub amount: Option<Decimal>,
     #[schema(value_type = String)]
     pub finalized_filled_quantity: Decimal,
+    /// Notional filled and finalized. The exact total of the order's finalized fills; a total of
+    /// more digits than a decimal holds (about 28) is rounded up to the book's price decimals.
+    /// When the exact total is unknown, each fill is rounded up to the book's price decimals
+    /// before it is added.
     #[schema(value_type = String)]
     pub finalized_filled_amount: Decimal,
+    /// Quantity-weighted average price of the order's finalized fills: their exact total divided
+    /// by their quantity. `null` while nothing is finalized, when that exact total is unknown
+    /// (for a row written before the field, for example), and when a decimal cannot hold the
+    /// price.
+    #[schema(value_type = Option<String>, example = "43814.3")]
+    pub finalized_avg_fill_price: Option<Decimal>,
     #[schema(value_type = String)]
     pub finalized_trading_fees_amount: Decimal,
     pub good_until_timestamp_ns: Option<u64>,
@@ -134,6 +144,7 @@ mod tests {
             "base_asset": "1", "account_index": 1, "is_spot": false,
             "side": "Buy", "limit_price": "100.5", "quantity": "2", "amount": null,
             "finalized_filled_quantity": "1", "finalized_filled_amount": "100.5",
+            "finalized_avg_fill_price": "100.5",
             "finalized_trading_fees_amount": "0.1", "good_until_timestamp_ns": null,
             "timestamp_ns": 10, "is_immediate_or_cancel": false, "is_fill_or_kill": false,
             "is_liquidation": false, "is_auto_deleverage": false, "is_reduce_only": false,
@@ -180,13 +191,19 @@ mod tests {
     #[test]
     fn rows_written_before_the_newer_fields_still_parse() {
         let mut order = order_json();
-        for field in ["tplus_order_id", "parent_tplus_order_id", "removal_reason"] {
+        for field in [
+            "tplus_order_id",
+            "parent_tplus_order_id",
+            "removal_reason",
+            "finalized_avg_fill_price",
+        ] {
             order.as_object_mut().unwrap().remove(field);
         }
         let order: HistoricalUserOrder = serde_json::from_value(order).unwrap();
         assert_eq!(order.tplus_order_id, None);
         assert_eq!(order.parent_tplus_order_id, None);
         assert_eq!(order.removal_reason, None);
+        assert_eq!(order.finalized_avg_fill_price, None);
 
         let mut trade = trade_json();
         trade.as_object_mut().unwrap().remove("tplus_order_id");

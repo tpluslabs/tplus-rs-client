@@ -104,7 +104,8 @@ impl<P: Provider> SettlementManager<P> {
             .await?;
         let hash = *pending.tx_hash();
         if args.wait {
-            pending.get_receipt().await?;
+            let receipt = pending.get_receipt().await?;
+            anyhow::ensure!(receipt.status(), "Settlement transaction {hash} reverted");
         }
         Ok(hash)
     }

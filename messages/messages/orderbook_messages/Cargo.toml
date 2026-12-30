@@ -8,7 +8,7 @@ uninlined_format_args = "allow"
 
 [dependencies]
 # t+
-messages-common = { workspace = true }
+messages-common = { workspace = true, features = ["alloy", "rust-decimal", "indexmap", "compact-str"] }
 shared-messages = { workspace = true }
 # others
 serde = { workspace = true, features = ["derive"] }
@@ -30,11 +30,11 @@ indexmap = { workspace = true }
 base64 = { workspace = true }
 uuid = { workspace = true, features = ["v4"] }
 thiserror = { workspace = true }
+strum = { workspace = true }
 strum_macros = { workspace = true }
 
 [dev-dependencies]
 bincode = { workspace = true }
-bitcode = { workspace = true, features = ["serde"] }
 bs58 = { workspace = true }
 rand = { workspace = true }
 rmp-serde = { workspace = true }

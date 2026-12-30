@@ -7,7 +7,7 @@ edition = "2024"
 uninlined_format_args = "allow"
 
 [dependencies]
-messages-common = { workspace = true }
+messages-common = { workspace = true, features = ["alloy"] }
 alloy-primitives = { workspace = true }
 derive_more = { workspace = true }
 anyhow = { workspace = true }
@@ -21,6 +21,5 @@ utoipa = { workspace = true }
 
 [dev-dependencies]
 bincode = { workspace = true }
-bitcode = { workspace = true, features = ["serde"] }
 bs58 = { workspace = true }
 rmp-serde = { workspace = true }

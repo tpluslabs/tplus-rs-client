@@ -7,7 +7,7 @@ use serde::Serialize;
 /// - new fields are added at the end of the message
 /// - old fields are not removed/moved around
 ///
-/// If you want more control, you need to have a custom implementation for your message type
+/// If you want more control, you need to have a custom implementation for your message type  
 pub fn encode_signable<T, V>(
     data: &T,
     data_protocol_version: &V,

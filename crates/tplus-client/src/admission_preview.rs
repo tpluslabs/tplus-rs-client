@@ -8,7 +8,7 @@
 //! when it acts. It does not know who sends the transfer; the default trading account of the
 //! rebalancing fee account earns no reward for its own admissions.
 
-use alloy_primitives::U256;
+use alloy_primitives::{U256, Uint};
 use oms_messages::protocol_values::{ProtocolValuesFrame, ProtocolValuesKind};
 use std::fmt;
 
@@ -96,7 +96,7 @@ pub fn admission_preview(
     now_ns: u64,
 ) -> Result<AdmissionPreview, AdmissionPreviewError> {
     if frame.kind == ProtocolValuesKind::Unavailable
-        || frame.reward_fee_divisor == 0
+        || frame.deficit_value_divisor == 0
         || frame.reward_haircut_scale == 0
     {
         return Err(AdmissionPreviewError::Unavailable);
@@ -145,7 +145,8 @@ pub fn admission_preview(
         .anchor
         .as_deref()
         .map(|value| parse("anchor", value))
-        .transpose()?;
+        .transpose()?
+        .unwrap_or_default();
     let admitted_balance = parse("admitted_balance", &row.admitted_balance)?;
     let locked_admitted_balance = parse("locked_admitted_balance", &row.locked_admitted_balance)?;
     let reward_balance = parse("reward_balance", &asset.reward_balance)?;
@@ -155,20 +156,23 @@ pub fn admission_preview(
         .saturating_sub(locked_admitted_balance);
     let hourly_headroom = admission_cap_1hr.saturating_sub(one_hour_admissions);
     let headroom = total_headroom.min(hourly_headroom);
-    let deficit = anchor.map_or(U256::ZERO, |anchor| anchor.saturating_sub(ingested));
+    let deficit = anchor.saturating_sub(ingested);
     let canonical_amount = amount
         .checked_mul(rate)
         .map(|scaled| scaled / U256::from(RATE_SCALE))
         .ok_or(AdmissionPreviewError::Overflow)?;
     let admitted = amount <= headroom && !canonical_amount.is_zero();
-    let reward = if admitted {
-        capped_reward(
-            amount.min(deficit),
-            asset.reward_haircut,
-            frame.reward_haircut_scale,
-            frame.reward_fee_divisor,
-        )?
-        .min(reward_balance)
+    let reward = if admitted && !deficit.is_zero() {
+        // A positive deficit implies a positive anchor. The squared deficit times a
+        // u32 haircut scale needs up to 544 bits. Round only after the haircut.
+        type Wide = Uint<576, 9>;
+        let before = Wide::from(deficit);
+        let after = Wide::from(deficit.saturating_sub(amount));
+        let scale = frame.reward_haircut_scale;
+        let retained = Wide::from(scale.saturating_sub(asset.reward_haircut));
+        let unit = Wide::from(anchor) * Wide::from(frame.deficit_value_divisor) * Wide::from(scale);
+        let reward = (before * before - after * after) * retained / unit;
+        reward.to::<U256>().min(reward_balance)
     } else {
         U256::ZERO
     };
@@ -186,22 +190,6 @@ pub fn admission_preview(
         state_timestamp_ns: frame.state_timestamp_ns,
         valid_until_ns: frame.valid_until_ns,
     })
-}
-
-/// `floor(closed * (scale - haircut) / (divisor * scale))`, the clearing engine's reward
-/// before the reward balance caps it.
-fn capped_reward(
-    closed: U256,
-    haircut: u32,
-    scale: u32,
-    divisor: u64,
-) -> Result<U256, AdmissionPreviewError> {
-    let retained = U256::from(scale.saturating_sub(haircut));
-    let denominator = U256::from(divisor) * U256::from(scale);
-    closed
-        .checked_mul(retained)
-        .map(|numerator| numerator / denominator)
-        .ok_or(AdmissionPreviewError::Overflow)
 }
 
 fn parse(field: &'static str, value: &str) -> Result<U256, AdmissionPreviewError> {
@@ -260,7 +248,7 @@ mod tests {
             )]),
             netting_offset_usage: BTreeMap::new(),
             risk_parameters: BTreeMap::new(),
-            reward_fee_divisor: 40,
+            deficit_value_divisor: 40,
             reward_haircut_scale: 1_000_000,
             rebalancing_fee_account: None,
         }
@@ -279,7 +267,7 @@ mod tests {
     }
 
     #[test]
-    fn closing_the_deficit_earns_a_fortieth_of_it() {
+    fn closing_the_deficit_earns_its_full_value() {
         let got = preview(&frame(), 400);
         assert_eq!(got.total_headroom, U256::from(5_000));
         assert_eq!(got.hourly_headroom, U256::from(2_000));
@@ -287,7 +275,7 @@ mod tests {
         assert_eq!(got.deficit, U256::from(400));
         assert!(got.admitted);
         assert_eq!(got.canonical_amount, U256::from(400));
-        assert_eq!(got.reward, U256::from(10));
+        assert_eq!(got.reward, U256::from(4));
         assert_eq!(
             (
                 got.asset_index,
@@ -301,17 +289,19 @@ mod tests {
 
     #[test]
     fn only_the_deficit_is_rewarded() {
-        assert_eq!(preview(&frame(), 1_000).reward, U256::from(10));
+        // (400² − 200²) / 40,000 = 3. Closing the rest adds only 1.
+        assert_eq!(preview(&frame(), 200).reward, U256::from(3));
+        assert_eq!(preview(&frame(), 1_000).reward, U256::from(4));
     }
 
     #[test]
     fn the_haircut_and_the_reward_balance_cap_the_reward() {
         let mut halved = frame();
         asset_mut(&mut halved).reward_haircut = 500_000;
-        assert_eq!(preview(&halved, 400).reward, U256::from(5));
+        assert_eq!(preview(&halved, 400).reward, U256::from(2));
 
-        asset_mut(&mut halved).reward_balance = "3".to_owned();
-        assert_eq!(preview(&halved, 400).reward, U256::from(3));
+        asset_mut(&mut halved).reward_balance = "1".to_owned();
+        assert_eq!(preview(&halved, 400).reward, U256::ONE);
     }
 
     #[test]

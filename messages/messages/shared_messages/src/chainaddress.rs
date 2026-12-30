@@ -12,10 +12,13 @@ use utoipa::ToSchema;
 /// A raw on-chain address as a 32-byte array.
 pub type Address32 = [u8; 32];
 
+#[messages_common::wire_codec]
 #[derive(Debug, Copy, Clone, Ord, Eq, Hash, PartialEq, PartialOrd, ToSchema)]
 pub struct ChainAddress {
     #[schema(value_type = [u8; 32])]
+    #[musli(name = 0, bytes)]
     pub address: Address32,
+    #[musli(name = 1)]
     pub chain: [u8; 9],
 }
 

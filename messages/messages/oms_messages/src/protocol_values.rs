@@ -65,8 +65,9 @@ pub struct ProtocolTokenValues {
     /// Admission cap per one-hour window under `asset_index`. Null when the token has no
     /// asset index.
     pub admission_cap_1hr: Option<String>,
-    /// Admissions of the last hour, shared by tokens on the same chain and asset index, as
-    /// enforced by the clearing engine. Null when the token has no asset index.
+    /// Usage of this token's one-hour admission cap. Redemptions and settlement payouts
+    /// from admitted backing reduce usage to a minimum of zero.
+    /// Null when the token has no asset index.
     pub one_hour_admissions: Option<String>,
     /// Minimum weight target of the token under `asset_index`; a weight, not a percentage.
     /// Null when the token has no asset index.
@@ -146,8 +147,10 @@ pub struct ProtocolValuesFrame {
     /// separate from changing totals so a trade does not repeat it.
     #[schema(value_type = BTreeMap<String, ProtocolRiskParametersChange>)]
     pub risk_parameters: BTreeMap<String, Option<RiskParameters>>,
-    /// Divisor of the rebalancing fee and reward rate; 0 when unavailable.
-    pub reward_fee_divisor: u64,
+    /// Divisor in the value of a deficit `D` below a rebalancing anchor `A`,
+    /// `D² / (deficit_value_divisor × A)`. Rebalancing fees and rewards price the change in
+    /// that value. 0 when unavailable.
+    pub deficit_value_divisor: u64,
     /// Scale of `reward_haircut`: one million is a full haircut; 0 when unavailable.
     pub reward_haircut_scale: u32,
     /// The rebalancing fee account, which holds rebalancing fees and pays rebalancing

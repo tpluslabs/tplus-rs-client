@@ -164,7 +164,7 @@ fn is_session_rejected(error: &anyhow::Error) -> bool {
             && matches!(&error.payload, RestErrorPayload::Api(body) if
                 matches!(
                     body.code.as_str(),
-                    "UNAUTHORIZED" | "TOKEN_EXPIRED" | "TOKEN_EVICTED"
+                    "UNAUTHORIZED" | "TOKEN_EXPIRED" | "TOKEN_EVICTED" | "TOKEN_REVOKED"
                 )
                 || (body.code == "GATEWAY_ROUTE_CHANGED"
                     && body.details.as_ref()
@@ -187,7 +187,7 @@ impl Clone for TplusApiClient {
 }
 
 /// `url` as a directory, ending in a slash.
-fn directory_url(url: &Url) -> Url {
+pub(crate) fn directory_url(url: &Url) -> Url {
     let mut url = url.clone();
     if !url.path().ends_with('/') {
         url.set_path(&format!("{}/", url.path()));

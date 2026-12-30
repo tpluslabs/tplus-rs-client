@@ -184,8 +184,22 @@ mod tests {
 
     type Aliases = std::collections::HashSet<String>;
 
-    // The EVM value uses the JSON-RPC hex encoding.
-    const HEX_EXEMPT: &[&str] = &["EvmChainTransaction.value"];
+    /// Hex on purpose: the EVM value is JSON-RPC spec, the rest never cross a user-facing boundary.
+    const HEX_EXEMPT: &[&str] = &[
+        "EvmChainTransaction.value",
+        "XvmAllocationContribution.spot_balances",
+        "ProtocolValues.netting_offset_usage",
+        "ProtocolValues.total_collateralized",
+        "ProtocolValues.total_trading_spot",
+        "SignedU256::Negative.0",
+        "SignedU256::Positive.0",
+        "SlidingWindowAverage.entries",
+        "SlidingWindowSumHelper.buckets",
+        "MarginState.netting_allocations",
+        "MarginState.noncollateralized",
+        "MarginState.spot",
+        "TradingAccountPatch.netting_allocations",
+    ];
 
     #[derive(Serialize, Deserialize, Debug, PartialEq)]
     struct Wrapper {

@@ -16,7 +16,25 @@ payloads; the WebSocket transport still returns raw frames. Callers that explici
 named message-layer response types should use these SDK types. Existing field names
 remain available, with `*_ms` beside `*_ns`; missing millisecond fields from older
 servers are derived by integer division by 1,000,000. Open-interest timestamps use
-the measurement's own time.
+the measurement's own time. Overlay and persisted message types are unchanged.
+
+Use `get_open_interest_history(asset, OpenInterestHistoryQuery::default())` for the
+last reported long and short quantities per UTC minute. Items are newest first.
+For older observations, pass the returned `next_end_timestamp_ns` as
+`end_timestamp_ns` and keep `start_timestamp_ns` unchanged. Stop when
+`has_next_page` is false. Minutes without a report are absent.
+
+Use `get_price_history(asset, PriceHistoryQuery::default())` for mark and
+index prices observed together. Set `interval` to a candle interval of one minute
+or wider. Preserve the interval and start across pages and pass
+`next_end_timestamp_ns` as the next exclusive end. The displayed index can
+be stale, so check the accompanying `price_state`.
+
+Call `get_user_payment_totals(PaymentTotalsQuery::default(), &user)` on the
+MDS client to read cumulative USD payments. Set both timestamp bounds to
+whole UTC hours for hourly totals. The upper bound is exclusive. Keep all
+filters unchanged with `next_cursor`. A missing `gross` means the group
+includes at least one receipt without a breakdown.
 
 ## API gateway
 
@@ -61,8 +79,8 @@ oms.authenticate(&user).await?;
 `with_oms_auth_retry` and `with_mds_auth_retry` are opt-in wrappers around one
 REST request or WebSocket upgrade. A typed session rejection refreshes only that
 service and retries the operation once; a second rejection is returned. They
-recognize REST `401` with the `UNAUTHORIZED`, `TOKEN_EXPIRED` or `TOKEN_EVICTED`
-envelope code and WebSocket upgrade `401`. A REST `GATEWAY_ROUTE_CHANGED`
+recognize REST `401` with the `UNAUTHORIZED`, `TOKEN_EXPIRED`, `TOKEN_EVICTED` or
+`TOKEN_REVOKED` envelope code and WebSocket upgrade `401`. A REST `GATEWAY_ROUTE_CHANGED`
 correction also permits one refresh and resubmission when
 `details.request_executed` is explicitly `false`.
 Raw signature/multisig `401`, permission `403`, routing `421`/`503`, and
@@ -290,9 +308,10 @@ instead:
 
 The background task keeps its own copy of the client's session, taken when the
 connection was opened. It presents a renewed token on each reconnect, or
-re-authenticates with the user's key after a `401` handshake. `logout` or
-`authenticate` on the original client therefore neither ends nor changes it:
-call `close` on the handle, or drop it, to end the connection.
+re-authenticates with the user's key after a `401` handshake. `authenticate` on
+the original client therefore does not change it. `logout` revokes its token too, so
+OMS closes the socket and the task reconnects after logging in again with the user's
+key. Call `close` on the handle, or drop it, to end the connection.
 
 ```rust,ignore
 let mut stream = oms
@@ -437,19 +456,74 @@ installed. Run them with Foundry on `PATH`:
 cargo test --workspace --features test-helpers -- --ignored
 ```
 
-## Wire types and contract bindings
+## Wire types
 
-The `messages/` workspace contains the request, response and event types used
-by the client. Cargo resolves these crates locally.
+The `*-messages` crates hold the request, response and event types the client
+sends and receives. They come from the private tplus-messages repo.
 
-`tplus-evm` builds its contract bindings from the ABI and bytecode in
-`crates/tplus-evm/src/`. The Anvil tests use the bundled test contracts.
+- In tplus-services they are pinned by git rev in the workspace `Cargo.toml`.
+  That rev must stay byte-identical to the one `tplus-core` pins (which
+  `tplus-services` follows). A mismatch makes Cargo build two copies of the
+  shared crates, and the duplicated types stop unifying when services depends
+  on this client.
+- In the public tplus-rs-client repo they are vendored under `messages/`,
+  retaining their upstream workspace layout and manifests.
+  The release script (`scripts/release-tplus-rs-client.sh` in tplus-services)
+  copies them from that pinned rev and points the workspace at the copies.
+  Don't edit them there; changes go to tplus-messages.
+
+## Releasing
+
+From a clean, up-to-date `main` checkout of tplus-services, with Python 3.11+,
+Rust 1.89 and an authenticated GitHub CLI (`gh auth login`):
+
+```bash
+./scripts/release-tplus-rs-client.sh 0.2.0
+```
+
+Use the next unused version, without `v`. You need read access to
+tplus-messages and push access to the public tplus-rs-client repository.
+The script checks the prepared tree, pushes `release/v0.2.0` and opens a PR
+against public `main`. Review the complete public diff before merging it.
+It leaves `main` and version tags untouched.
+
+After that PR is merged:
+
+```bash
+./scripts/release-tplus-rs-client.sh --tag 0.2.0
+```
+
+This verifies the merged release PR and crate versions, then tags its merge
+commit, even if `main` has moved on. It refuses to tag an unmerged PR.
+Neither command publishes to crates.io.
+
+`TPLUS_RS_CLIENT_PUBLIC_REPO`, `TPLUS_RS_CLIENT_PUBLIC_BRANCH` and
+`TPLUS_MESSAGES_REPO` override the repositories and public base branch, for
+example when rehearsing against a disposable repository.
+
+## Contract bindings
+
+`tplus-evm` builds its `DepositVault`, `CredentialManager`, `ERC1967ProxyFactory` and
+`DepositForwarderFactory` bindings from the committed Foundry artifacts
+`crates/tplus-evm/src/DepositVault.json`, `CredentialManager.json`, `ERC1967ProxyFactory.json` and
+`DepositForwarderFactory.json`. Refresh them from `tplus-contracts` when the
+contracts change:
+
+```shell
+TPLUS_CONTRACTS_PATH=/path/to/tplus-contracts ./scripts/sync-contracts.sh
+```
+
+Without `TPLUS_CONTRACTS_PATH` the script shallow-clones `tplus-contracts` main.
+The hand-written helpers in `deposit_vault.rs` and `credential_manager.rs` are
+preserved; only the artifact
+JSON and the test bytecode are regenerated.
 
 ## Additional signers
 
 `add_multisig_signer(signer, weight, session_duration_ns, max_multisig_permission_level, &user)`
 registers an additional signer on `user`'s account (authenticate first).
-`max_multisig_permission_level` caps it: `Some(MultisigPermissionLevel::Low)` allows orders, position
+`max_multisig_permission_level` caps it: `Some(MultisigPermissionLevel::ReadOnly)` allows only
+logging in to read the account, `Some(MultisigPermissionLevel::Low)` allows orders, position
 closes and sub-account transfers, `Some(MultisigPermissionLevel::Medium)` also settlements, and
 the clearing engine rejects anything above the cap that the signer co-signs, so a capped
 signer can trade but never withdraw. `None` leaves the field out of the signed request
@@ -459,7 +533,7 @@ To operate an account as one of its additional signers, build the `User` with
 `delegated_user(account_public_key, signer_signing_key)` and pass it to any method that
 takes a user. Requests keep naming the account, leave the master `signature` empty and
 carry the signer's co-signature in `additional_signers`. A capped signer can add further
-signers, capped at or below its own level.
+signers, capped from `Low` up to its own level.
 
 An account whose additional signer is an EVM wallet, as the T+ frontend registers, is operated
 with `EvmDelegatedUser::new(account_public_key, &wallet_private_key)`, which every method that

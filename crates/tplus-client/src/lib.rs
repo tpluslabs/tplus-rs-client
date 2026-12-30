@@ -32,6 +32,7 @@ mod decimals;
 mod http;
 mod market_data;
 mod market_data_stream;
+mod operator;
 mod ordered_batch;
 pub mod persistent;
 mod queries;
@@ -54,7 +55,10 @@ pub use http::{
     ServerBusyRetry,
 };
 pub use market_data::{
-    DepthTop, KlinesPage, PublicTicker, PublicTickerOpenInterest, PublicTimebar, PublicTrade,
+    DepthTop, GrossPaymentTotals, KlinesPage, OpenInterestHistoryPage, OpenInterestHistoryQuery,
+    PaymentTotal, PaymentTotalsPage, PaymentTotalsQuery, PriceHistoryPage, PriceHistoryQuery,
+    PriceSample, PublicTicker, PublicTickerOpenInterest, PublicTimebar, PublicTrade, TradeTotal,
+    TradeTotalsPage, TradeTotalsQuery,
 };
 pub use market_data_stream::{DepthUpdate, MarketDataMessage, MarketDataSocket};
 pub use oms_messages::account_stats::{
@@ -80,9 +84,13 @@ pub use oms_messages::orders::{
 pub use oms_messages::position::{PositionKind, PositionResponse, PositionSide, PositionUpdate};
 pub use oms_messages::registry::{AssetDecimals, AssetDecimalsRequest};
 pub use oms_messages::{ClearPositionEvent, ObResponse, SyncFillEvent};
+pub use operator::clearing_engine::ClearingEngineClient;
+pub use operator::orderbook::OrderbookOperatorClient;
 pub use orderbook_messages::UserTrade;
+pub use orderbook_messages::XmVenueClass;
 pub use orderbook_messages::events::{
-    SyncFillFailure, SyncFillQuote, SyncSettlementApproved, UserActivityEvent,
+    GrossInterestPayment, InterestEpochOccurred, InterestPaymentOccurred, SyncFillFailure,
+    SyncFillQuote, SyncSettlementApproved, UserActivityEvent,
 };
 pub use orderbook_messages::market_data::{HistoricalUserOrder, HistoricalUserTrade};
 pub use ordered_batch::{

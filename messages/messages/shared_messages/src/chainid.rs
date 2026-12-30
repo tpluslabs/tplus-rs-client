@@ -51,6 +51,39 @@ pub struct ChainId {
     pub vm_id: [u8; 8],
 }
 
+impl<M> ::messages_common::musli::Encode<M> for ChainId {
+    type Encode = Self;
+    const IS_BITWISE_ENCODE: bool = false;
+
+    #[inline]
+    fn encode<E>(&self, encoder: E) -> Result<(), E::Error>
+    where
+        E: ::messages_common::musli::Encoder<Mode = M>,
+    {
+        encoder.encode_array(&self.to_be_bytes())
+    }
+
+    #[inline]
+    fn as_encode(&self) -> &Self::Encode {
+        self
+    }
+}
+
+impl<'de, M, A> ::messages_common::musli::Decode<'de, M, A> for ChainId
+where
+    A: ::messages_common::musli::Allocator,
+{
+    const IS_BITWISE_DECODE: bool = false;
+
+    #[inline]
+    fn decode<D>(decoder: D) -> Result<Self, D::Error>
+    where
+        D: ::messages_common::musli::Decoder<'de, Mode = M, Allocator = A>,
+    {
+        Ok(Self::from(decoder.decode_array::<9>()?))
+    }
+}
+
 // Hand-written: a named-field struct takes no container `value_type`, and its JSON form is a string.
 impl utoipa::PartialSchema for ChainId {
     fn schema() -> utoipa::openapi::RefOr<utoipa::openapi::schema::Schema> {
@@ -319,8 +352,10 @@ mod tests {
     use super::*;
     use serde::Serialize;
 
+    #[messages_common::wire_codec]
     #[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
     struct Test {
+        #[musli(name = 0)]
         chain: ChainId,
     }
 
@@ -360,12 +395,15 @@ mod tests {
     }
 
     #[test]
-    fn test_bitcode() {
+    fn test_musli_wire() {
         let expected = Test {
             chain: (0, 11155111_u64).into(),
         };
         assert_eq!(
-            bitcode::deserialize::<Test>(&bitcode::serialize(&expected).unwrap()).unwrap(),
+            messages_common::musli_wire::from_slice::<Test>(
+                &messages_common::musli_wire::to_vec(&expected).unwrap()
+            )
+            .unwrap(),
             expected
         );
     }

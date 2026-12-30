@@ -57,9 +57,10 @@
 //! presents a fresh token from that copy: renewed through the client's renewal path
 //! when it was issued to this user (see [`TplusWsClient::with_token_refresh_margin`]),
 //! or minted again with the user's key when the handshake is refused with `401`.
-//! `logout` or `authenticate` on the original client therefore neither ends nor
-//! changes a persistent connection: [`PersistentSocket::close`] it, or drop its
-//! handle, to end it.
+//! `authenticate` on the original client therefore does not change a persistent
+//! connection. `logout` revokes its token too, so OMS closes the socket and the task
+//! reconnects after logging in again with the user's key. [`PersistentSocket::close`]
+//! it, or drop its handle, to end it.
 
 use crate::TplusClient;
 use crate::queries::CancelAllOrdersOptions;

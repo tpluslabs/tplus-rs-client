@@ -121,7 +121,8 @@ pub struct ControlRejectionV0 {
     pub error: String,
     /// Whether sending the same request again can succeed.
     pub retryable: bool,
-    /// For `server_busy`: how long to wait before retrying, in milliseconds.
+    /// For `server_busy`, and for a `rate_limited` refusal that a retry can pass after waiting:
+    /// how long to wait before retrying, in milliseconds.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(example = 250)]
     pub retry_after_ms: Option<u64>,

@@ -9,20 +9,32 @@ use serde::{Deserialize, Serialize};
 use std::fmt;
 use std::fmt::{Display, Formatter};
 
+#[messages_common::wire_codec]
 #[derive(Serialize, Deserialize, Debug, Default, Clone)]
 pub struct EvmChainTransaction {
     // NOTE: `chain_id` is not optional like it is for Alloy's transaction request
     //   because the CE needs to know which chain client responses are coming from.
+    #[musli(name = 0)]
     pub chain_id: u64,
+    #[musli(name = 1, default, skip_encoding_if = Option::is_none)]
     pub data: Option<Bytes>,
+    #[musli(name = 2, default, skip_encoding_if = Option::is_none)]
     pub from: Option<Address>,
+    #[musli(name = 3, default, skip_encoding_if = Option::is_none)]
     pub gas: Option<u64>,
+    #[musli(name = 4, default, skip_encoding_if = Option::is_none)]
     pub gas_price: Option<u128>,
+    #[musli(name = 5, default, skip_encoding_if = Option::is_none)]
     pub max_fee_per_gas: Option<u128>,
+    #[musli(name = 6, default, skip_encoding_if = Option::is_none)]
     pub max_priority_fee_per_gas: Option<u128>,
+    #[musli(name = 7, default, skip_encoding_if = Option::is_none)]
     pub nonce: Option<Nonce>,
+    #[musli(name = 8, default, skip_encoding_if = Option::is_none)]
     pub to: Option<Address>,
+    #[musli(name = 9, default, skip_encoding_if = Option::is_none)]
     pub value: Option<U256>,
+    #[musli(name = 10, default, skip_encoding_if = Option::is_none)]
     pub signature: Option<Vec<u8>>,
 }
 

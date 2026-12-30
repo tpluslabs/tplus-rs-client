@@ -63,59 +63,74 @@ where
 }
 
 #[messages_common::response_schema_fields]
+#[messages_common::wire_codec]
 #[derive(Clone, Serialize, Deserialize, Eq, PartialEq, Debug, ToSchema)]
 pub struct Timebar {
+    #[musli(name = 0)]
     #[schema(value_type = String, example = "105040.25")]
     pub open: Decimal,
 
+    #[musli(name = 1)]
     #[schema(value_type = String, example = "105180.50")]
     pub close: Decimal,
 
+    #[musli(name = 2)]
     #[schema(value_type = String, example = "105040.00")]
     pub low: Decimal,
 
+    #[musli(name = 3)]
     #[schema(value_type = String, example = "105180.50")]
     pub high: Decimal,
 
+    #[musli(name = 4)]
     #[schema(value_type = String, example = "45500.00")]
     pub volume: Decimal,
 
     /// Timebar open timestamp in nanoseconds
+    #[musli(name = 5)]
     #[schema(example = 1750146943000000000u64)]
     pub open_timestamp_ns: u64,
 
     /// Timebar close timestamp in nanoseconds
+    #[musli(name = 6)]
     #[schema(example = 1750146944000000000u64)]
     pub close_timestamp_ns: u64,
 }
 
 #[messages_common::response_schema_fields]
+#[messages_common::wire_codec]
 #[derive(Default, Clone, Debug, Eq, PartialEq, Serialize, Deserialize, ToSchema)]
 pub struct MarketDepthSnapshot {
+    #[musli(name = 0)]
     #[serde(serialize_with = "map_as_vec")]
     #[serde(deserialize_with = "map_from_vec")]
     #[schema(value_type = [(String, String)], example = "[[\"0.00500000\",\"0.00100000\"]]")]
     /// Ask levels as `[price, quantity]` decimal-string pairs, lowest price first.
     pub asks: BTreeMap<Decimal, Decimal>,
+    #[musli(name = 1)]
     #[serde(serialize_with = "map_as_vec_rev")]
     #[serde(deserialize_with = "map_from_vec")]
     #[schema(value_type = [(String, String)], example = "[[\"0.00400000\",\"0.00100000\"], [\"0.00300000\",\"0.00200000\"]]")]
     /// Bid levels as `[price, quantity]` decimal-string pairs, highest price first.
     pub bids: BTreeMap<Decimal, Decimal>,
+    #[musli(name = 2)]
     pub sequence_number: u64,
     /// The depth may not reflect the book: present when true, omitted
     /// otherwise. A reset replaces the depth whole and clears this; until
     /// then, treat the depth as unreliable.
+    #[musli(name = 3, default)]
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub stale: bool,
     /// When the orderbook last changed a level of the book that this depth
     /// describes, on the orderbook's clock, in nanoseconds since the Unix
     /// epoch: the time of the book served, not of the reply. Null while no
     /// book is held.
+    #[musli(name = 4, default, skip_encoding_if = Option::is_none)]
     #[serde(default)]
     #[schema(example = 1750146943123456789u64)]
     pub timestamp_ns: Option<u64>,
     /// `timestamp_ns` in milliseconds.
+    #[musli(name = 5, default, skip_encoding_if = Option::is_none)]
     #[serde(default)]
     #[schema(example = 1750146943123u64)]
     pub timestamp_ms: Option<u64>,

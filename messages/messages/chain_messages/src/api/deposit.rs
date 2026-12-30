@@ -6,17 +6,23 @@ use utoipa::ToSchema;
 
 /// A deposit address the deposit sweeper watches for a user.
 #[messages_common::response_schema_fields]
+#[messages_common::wire_codec]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 pub struct DepositAddress {
+    #[musli(name = 0)]
     pub chain_id: u64,
     /// Which of the user's deposit addresses this is, counted from 0.
+    #[musli(name = 1)]
     pub index: u32,
+    #[musli(name = 2)]
     #[schema(value_type = String)]
     pub address: Address,
     /// The factory whose `addressOf(user, index)` it is, null if the sweeper does not sweep it.
+    #[musli(name = 3, default, skip_encoding_if = Option::is_none)]
     #[schema(value_type = Option<String>)]
     pub factory: Option<Address>,
     /// No longer handed out, though deposits sent to it are still swept and credited.
+    #[musli(name = 4)]
     pub retired: bool,
 }
 
